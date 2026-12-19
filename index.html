@@ -191,7 +191,6 @@ dialog:has(.inventory){width:min(96vw,722px)}
 .actor:has(.toxic):after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 88%,#aaff414a,transparent 58%);pointer-events:none}
 .forgeCost{flex-direction:column;gap:3px;min-width:133px}
 .forgeCost span{display:flex;align-items:center;gap:6px}
-.forgeCost b{font-size:11px;color:#f0c477;background:#0d1017;padding:2px 4px;border-radius:4px}
 .forgeCost:disabled{opacity:.73}
 .cancelSearch{display:inline;padding:2px 6px;font-size:12px}
 @media(max-height:760px) and (min-width:651px){dialog:has(.inventory){width:min(96vw,665px)}.statLine{padding:5px 0}}
@@ -369,6 +368,8 @@ input[name=nick]{background:#101823;color:#ffe1aa;padding:10px;border:1px solid 
 @media(max-width:600px){#enemy .label,#player .label{max-width:40vw;overflow-wrap:anywhere}#content .heroes button{font-size:12px}}
 
 .saveRow{display:flex;gap:8px;align-items:center;margin-top:10px}.saveRow .ability{flex:1;min-width:0;text-align:left}.saveRow .scrap{color:#ffa19a}.fast{color:#ffe098;margin:5px 0 12px}.forgePair{display:flex;gap:6px;flex-wrap:wrap}.forgePair button{flex:auto}
+
+.slot.vacant,.cell.vacant,#content .slot.vacant{display:flex;align-items:center;justify-content:center;color:#aaa79c;border:1px dashed #696353;background:#0e141b99;font:11px Georgia;text-align:center;min-height:50px;padding:1px;overflow-wrap:anywhere}.slot.vacant,#content .slot.vacant{min-height:70px}.cell.vacant{font-size:10px}
 </style>
 <body class="atHome">
 <div id="home">
@@ -415,7 +416,7 @@ input[name=nick]{background:#101823;color:#ffe1aa;padding:10px;border:1px solid 
 <div class="panel history"><div class="row"><h2><span data-icon="scroll"></span>Registro de batalha</h2><button class="link" onclick="openPanel('Registro')">Ver tudo <b>›</b></button></div><div id="log"></div></div>
 </main>
 <dialog><div class="row"><h2 id="heading"></h2><button class="square" onclick="closePanel()">✕</button></div><div id="content"></div></dialog>
-<script>const VERSION='2.2.0'
+<script>const VERSION='2.3.1'
 const SAVE_VERSION=2
 
 const models=[
@@ -509,7 +510,7 @@ function setSteps(x){
 }
 function activeSets(gear){
  const sets=new Map()
- for(const x of gear)if(x.kind===1){
+ for(const x of gear)if(x?.kind===1){
   const name=setName(x)
   if(!sets.has(name))sets.set(name,{name,steps:setSteps(x),count:0})
   sets.get(name).count++
@@ -596,8 +597,9 @@ function spellHit(t,requested,events){
  return [[1.8,1,3.3],[2.1,1.45,4.3],[1.75,2.25,3.5],[1.4,1.25,3.8],[1.35,2,3]][j][k]*(1+t.spell/100)
 }
 
+const gearTypes=[0,1,2,3,4,5,5,6]
 const slots=['Espada','Elmo','Armadura','Escudo','Botas','Anel','Amuleto'], grades=['Comum','Encantado','Delicado','Superior','Clássico','Épico','Eterno','Lendário','Mítico','Único'],colors=['#fff','#90c660','#25f6ff','#95bcff','#ffeb4b','#e388ae','#6484ff','#ffbd52','#bf79ff','#ff56fc']
-const fresh=(nick='Aldric',job=0)=>({nick,job,mana:100,cool:[0,0,0],autoCast:true,ward:false,stage:1,cleared:0,level:1,xp:0,gold:250,gems:12,hp:120,uniqueItems:true,serial:8,gear:[0,1,2,3,4,5,5,6].map((i,j)=>({i,l:1,id:j+1,kind:0,magic:j<6?[{effect:[8,9,10,9,10,2][j],rank:1}]:[]})),bag:[],mods:slots.map(()=>[0,0,0,0]),auto:true,speed:1,logs:[],kills:0,repeat:false,time:Date.now()})
+const fresh=(nick='Aldric',job=0)=>({nick,job,mana:100,cool:[0,0,0],autoCast:true,ward:false,stage:1,cleared:0,level:1,xp:0,gold:250,gems:12,hp:80,uniqueItems:true,serial:0,gear:gearTypes.map(()=>null),bag:[],mods:slots.map(()=>[0,0,0,0]),auto:true,speed:1,logs:[],kills:0,repeat:false,time:Date.now()})
 let s=fresh(),mob,turn=0,dirty=true
 const defaultTuning={drop:25.52,crystal:15,xp:1,gold:1,difficulty:1}
 const tuning=key=>s.tuning?.[key]??defaultTuning[key]
@@ -640,7 +642,7 @@ function dropGrade(r=Math.random()){
  return n<1000?0:n<1900?1:n<2400?2:n<2550?3:4
 }
 const forgeMods=x=>[x.grade||0,...s.mods[x.i].slice(1)]
-function power({i,l,kind=0,grade=0}){let [g,r,a,e]=forgeMods({i,grade});return l*20+2*g+r+a+e+[0,5,12][kind]}
+function power(x){if(!x)return 0;const {i,l,kind=0,grade=0}=x;let [g,r,a,e]=forgeMods({i,grade});return l*20+2*g+r+a+e+[0,5,12][kind]}
 const effects=['Renovação','Precisão','Sabedoria','Vampirismo','Execução','Geada','Peçonha','Fortuna','Brasas','Vigor','Fortificação','Força','Celeridade','Canalização','Agilidade']
 const fields=['regen','crit','xp','leech','execute','freeze','poison','gold','fire','hp','def','atk','haste','spell','dodge']
 // Quantidade por mil itens. Os pesos de nível se aplicam a cada magia sorteada.
@@ -666,18 +668,25 @@ function createItem(i,l,magic,kind=rollKind()){
 }
 function migrateItems(){
  if(!s.uniqueItems){
-  s.gear=s.gear.map(x=>createItem(x.i,x.l,undefined,0))
+  s.gear=s.gear.map(x=>x&&createItem(x.i,x.l,undefined,0))
   s.bag=s.bag.flatMap(x=>Array.from({length:x.qty||1},()=>createItem(x.i,x.l,undefined,0)))
   s.uniqueItems=true
  }
  if(s.gear.length===6)s.gear.push(createItem(5,s.gear[5].l,[],0))
- for(const x of [...s.gear,...s.bag])x.kind??=0
- for(const x of [...s.gear,...s.bag])if(!x.magic){
+ for(const x of [...s.gear.filter(Boolean),...s.bag])x.kind??=0
+ for(const x of [...s.gear.filter(Boolean),...s.bag])if(!x.magic){
   x.magic=[{effect:x.effect,rank:x.rank}]
   delete x.effect;delete x.rank
  }
  upgradeHero()
- for(const x of [...s.gear,...s.bag])x.grade??=s.mods[x.i][0]
+ for(const x of [...s.gear.filter(Boolean),...s.bag]){
+  x.grade??=s.mods[x.i][0]
+  // Older saves recorded one total, attributable only for a single occupied slot.
+  if(typeof x.rerolls==='number'){
+   if(x.magic.length===1)x.rerolls=[x.rerolls,0,0,0]
+   else delete x.rerolls
+  }
+ }
  s.hp=Math.min(s.hp,stats().hp)
 }
 function magicValue(x,{rank:k,effect:f}){
@@ -700,12 +709,15 @@ function itemStats(x,m=forgeMods(x)){
  return v
 }
 const addCosts=[5,12,28,60]
-function magicCost(x,index){return index===x.magic.length?addCosts[index]:10*2**(x.rerolls||0)}
+function magicCost(x,index){return index===x.magic.length?addCosts[index]:10*2**(x.rerolls?.[index]??0)}
 function enchant(x,index){
  if(!x||!s.gear.includes(x)&&!s.bag.includes(x)||!Number.isInteger(index)||index<0||index>x.magic.length||index>=4)return false
  const price=magicCost(x,index)
  if(s.gems<price)return false
- if(index<x.magic.length)x.rerolls=(x.rerolls||0)+1
+ if(index<x.magic.length){
+  x.rerolls??=[0,0,0,0]
+  x.rerolls[index]=(x.rerolls[index]??0)+1
+ }
  s.gems-=price
  x.magic[index]=roll(x.i,x.magic.map(a=>a.effect))
  s.hp=Math.min(s.hp,stats().hp)
@@ -716,9 +728,9 @@ function enchant(x,index){
 function addStats(t,bonus){for(const [k,n] of Object.entries(bonus))t[k]=(t[k]||0)+n}
 function projectedGear(preview,index=slotIndex(preview?.i)){return preview?s.gear.map((x,j)=>j===index?preview:x):s.gear}
 function stats(preview=null,index=slotIndex(preview?.i)){
- const t={hp:40+8*(s.level-1),atk:6+3*(s.level-1),def:s.level,crit:5,fire:0,regen:0,xp:0,leech:0,execute:0,freeze:0,poison:0,gold:0,haste:0,spell:0,dodge:0}
+ const t={hp:Math.max(80,40+8*(s.level-1)),atk:Math.max(16,6+3*(s.level-1)),def:s.level,crit:5,fire:0,regen:0,xp:0,leech:0,execute:0,freeze:0,poison:0,gold:0,haste:0,spell:0,dodge:0}
  const gear=projectedGear(preview,index)
- for(const x of gear)addStats(t,itemStats(x))
+ for(const x of gear)if(x)addStats(t,itemStats(x))
  for(const set of activeSets(gear))for(const step of set.steps.slice(0,set.count))addStats(t,step)
  heroBonuses(t)
  t.dodge=Math.min(50,t.dodge)
@@ -809,9 +821,9 @@ function bestItems(){
 }
 function equipBest(){bestItems().forEach((x,i)=>{if(x!==s.gear[i])equip(x,i)})}
 function chestSlot(){
- const best=bestItems(),min=Math.min(...best.map(x=>x.l))
- const weak=best.filter(x=>x.l===min)
- return weak[Math.floor(Math.random()*weak.length)].i
+ const levels=bestItems().map(x=>x?.l||0),min=Math.min(...levels)
+ const weak=gearTypes.filter((_,i)=>levels[i]===min)
+ return weak[Math.floor(Math.random()*weak.length)]
 }
 function victory(t=stats()){
  let n=s.stage,first=n>s.cleared,x,g=12+3*n+120*cycle()
@@ -835,7 +847,7 @@ function victory(t=stats()){
  let gold=Math.round((100+n*8)*tuning('gold')),gem=5+n/5
  s.gold+=gold;s.gems+=gem
  chestLog('Baú da fase '+n+' · +'+gold+' ouro · +'+gem+' cristais · '+loot(tier()+Math.floor(n/4)+3,chestSlot()))
- if(n===100){const prize=10000*tuning('gold');s.gold+=prize;s.gems+=500;s.gear.forEach(x=>loot(tier()+30,x.i,1));chestLog('Mega baú · '+prize.toLocaleString('pt-BR')+' ouro · 500 cristais · conjunto Nv. '+(tier()+30))}
+ if(n===100){const prize=10000*tuning('gold');s.gold+=prize;s.gems+=500;gearTypes.forEach(i=>loot(tier()+30,i,1));chestLog('Mega baú · '+prize.toLocaleString('pt-BR')+' ouro · 500 cristais · conjunto Nv. '+(tier()+30))}
  }
  }
  if(!s.repeat&&n<100)s.stage++
@@ -881,22 +893,31 @@ function hit(t=stats(),requested,manual=false){
  return {dmg,loss,crit,chest,dead,win,events}
 }
 
+function unequip(index){
+ const x=s.gear[index]
+ if(!x)return false
+ s.gear[index]=null
+ s.bag.push(x)
+ s.hp=Math.min(s.hp,stats().hp)
+ log(itemName(x)+' guardado na mochila')
+ return true
+}
 function equip(x,index=slotIndex(x?.i)){
- if(!s.bag.includes(x)||s.gear[index]?.i!==x.i)return
+ if(!x||!s.bag.includes(x)||gearTypes[index]!==x.i)return
  const old=s.gear[index]
- s.bag[s.bag.indexOf(x)]=old
+ if(old)s.bag[s.bag.indexOf(x)]=old
+ else s.bag.splice(s.bag.indexOf(x),1)
  s.gear[index]=x
  s.hp=Math.max(1,Math.min(stats().hp,s.hp))
  log(slots[x.i]+' Nv. '+x.l+' equipada')
 }
 const caps=[9,5,3,3]
-function multiplier(i,j){return 3**forgeMods(s.gear[i])[j]}
 function cost(i,j,level=forgeMods(s.gear[i])[j]){
  const v=level+1
  return [v*[100,35,60,90][j]*3**level,v*[3,0,1,2][j]*2**(v-1)]
 }
 function forge(i,j){
- if(!Number.isInteger(j)||j<1||j>=caps.length)return false
+ if(!s.gear[i]||!Number.isInteger(j)||j<1||j>=caps.length)return false
  let [g,c]=cost(i,j),h=stats().hp
  const slotType=s.gear[i].i
  if(forgeMods(s.gear[i])[j]>=caps[j]||s.gold<g||s.gems<c)return
@@ -961,7 +982,9 @@ function validateBackup(raw){
  check([...v.logs,...(v.chests??[])].every(line=>typeof line==='string'))
  const ids=new Set()
  for(const [j,x] of [...v.gear,...v.bag].entries()){
-  check(int(x.rerolls??0,0,50)&&int(x.grade??0,0,9)&&int(x.i,0,modern?6:5)&&(j>=v.gear.length||x.i===(j===7?6:Math.min(5,j)))&&int(x.kind,0,2)&&int(x.l,1,100000000))
+  if(modern&&j<v.gear.length&&x===null)continue
+  check(int(x.rerolls??0,0,50)||(array(x.rerolls,4)&&x.rerolls.every(n=>int(n,0,50))))
+  check(int(x.grade??0,0,9)&&int(x.i,0,modern?6:5)&&(j>=v.gear.length||x.i===gearTypes[j])&&int(x.kind,0,2)&&int(x.l,1,100000000))
   check(int(x.id,1,v.serial)&&!ids.has(x.id));ids.add(x.id)
   check(Array.isArray(x.magic)&&x.magic.length<=4)
   check(new Set(x.magic.map(a=>a.effect)).size===x.magic.length)
@@ -1211,10 +1234,10 @@ function fastGrade(){
 
 let heir,ancestor,inheritOrigin
 function inheritanceSources(target){
- return [...s.gear,...s.bag].filter(x=>x!==target&&x.i===target.i&&(!s.gear.includes(target)||!s.gear.includes(x)))
+ return [...s.gear,...s.bag].filter(x=>x&&x!==target&&x.i===target.i&&(!s.gear.includes(target)||!s.gear.includes(x)))
 }
 function inheritedItem(target,source){
- return {...target,grade:source.grade||0,kind:source.kind,magic:source.magic.map(a=>({...a})),rerolls:Math.max(target.rerolls||0,source.rerolls||0)}
+ return {...target,grade:source.grade||0,kind:source.kind,magic:source.magic.map(a=>({...a})),rerolls:source.rerolls?.slice()}
 }
 function inherit(target,source){
  if(!target||(!s.gear.includes(target)&&!s.bag.includes(target))||!inheritanceSources(target).includes(source))return false
@@ -1249,7 +1272,7 @@ function inheritView(){
  const candidates=list.map(x=>'<button '+itemAttrs(x)+' class="'+(x===ancestor?'chosen':'')+'" onclick="selectAncestor('+x.id+')">'+itemArt(x,40)+'<span>'+itemName(x)+(s.gear.includes(x)?' · Em uso':'')+'<br>'+itemBrief(x)+'</span></button>').join('')
  const result=ancestor?inheritedItem(heir,ancestor):null
  return '<h3>Destino · peça mantida</h3><div class="row">'+itemArt(heir,48)+itemCard(heir)+'</div>'+
- '<p>O destino mantém nome, nível e ícone. Recebe grau, categoria e todos os atributos mágicos da origem. Os valores base e o conjunto seguem o modelo de destino. Vale o maior contador de trocas das duas peças. Os aprimoramentos do tipo permanecem.</p>'+
+ '<p>O destino mantém nome, nível e ícone. Recebe grau, categoria e todos os atributos mágicos da origem. Os valores base e o conjunto seguem o modelo de destino. Cada magia mantém seu próprio custo de troca. Os aprimoramentos do tipo permanecem.</p>'+
  '<h3>Origem · peça consumida</h3>'+(list.length?'<div class="donors">'+candidates+'</div>':'<p>Falta outra peça deste tipo na mochila.</p>')+
  (result?'<h3>Resultado</h3><div class="row">'+itemArt(result,48)+itemCard(result)+'</div><p>'+attributes(result)+'</p><button class="primary wide" onclick="confirmInheritance()">Herdar e consumir #'+ancestor.id+'</button>':'')+
  '<button class="wide" onclick="leaveInheritance()">Voltar</button>'
@@ -1318,8 +1341,8 @@ function bonusLines(steps,count,projected=count){
 function rarityCard(x){
  if(!x.kind)return ''
  if(x.kind===2)return '<div class="signature">'+specialNames[x.i]+' · '+bonusText(specialStats(x))+'</div>'
- const name=setName(x),count=s.gear.filter(y=>y.kind===1&&setName(y)===name).length
- const projected=s.gear.includes(x)?count:projectedGear(x,compareIndex(x)).filter(y=>y.kind===1&&setName(y)===name).length
+ const name=setName(x),count=s.gear.filter(y=>y?.kind===1&&setName(y)===name).length
+ const projected=s.gear.includes(x)?count:projectedGear(x,compareIndex(x)).filter(y=>y?.kind===1&&setName(y)===name).length
  return '<div class="setTitle">'+name+' · '+bonusText(specialStats(x))+'</div>'+bonusLines(setSteps(x),count,projected)
 }
 function setSummary(){
@@ -1337,7 +1360,7 @@ function catalogView(){
  const name=families[bookGroup][bookIndex]
  const first=(i,n)=>1+Math.ceil(n*156/(models[i].length-1))
  const sample={i:ids[0],l:first(ids[0],bookIndex*size)}
- const count=s.gear.filter(x=>x.kind===1&&setName(x)===name).length
+ const count=s.gear.filter(x=>x?.kind===1&&setName(x)===name).length
  let t='<button class="link" onclick="openPanel(\'Inventário\')">‹ Inventário</button><div class="bookTabs">'+['Armaduras','Armas e escudo','Anéis','Amuletos'].map((title,g)=>'<button class="'+(g===bookGroup?'primary':'')+'" onclick="showBook('+g+',0)">'+title+'</button>').join('')+'</div>'
  t+='<p>O visual avança com o nível da peça até o nível 157. Apenas peças verdes do mesmo conjunto ativam os bônus cumulativos. Os dois anéis podem ser do mesmo modelo.</p>'
  t+='<div class="bookNav">'+families[bookGroup].map((n,j)=>'<button title="'+n+'" class="'+(j===bookIndex?'primary':'')+'" onclick="showBook('+bookGroup+','+j+')">'+(j+1)+'</button>').join('')+'</div>'
@@ -1379,8 +1402,8 @@ function changeMagic(j){
 }
 function magicView(){
  const x=magicTarget,n=x.magic.length
- return resources()+'<div class="row">'+itemArt(x,62)+itemCard(x)+'</div><p>Cada peça guarda até quatro atributos diferentes. Cada troca dobra o custo da próxima nesta peça. Trocas realizadas · '+(x.rerolls||0)+'.</p>'+
- x.magic.map((a,j)=>'<div class="row"><div><b>'+magicLine(x,a)+'</b><p>'+ (traitNotes[a.effect]||effects[a.effect])+'</p></div><button onclick="changeMagic('+j+')" '+(s.gems<magicCost(x,j)?'disabled':'')+'>Trocar '+icon(7,18)+magicCost(x,j).toLocaleString('pt-BR')+' (×'+(2**(x.rerolls||0))+')</button></div>').join('')+
+ return resources()+'<div class="row">'+itemArt(x,62)+itemCard(x)+'</div><p>Cada peça guarda até quatro atributos diferentes. Trocar um atributo só aumenta o custo das próximas trocas naquele espaço.</p>'+
+ x.magic.map((a,j)=>'<div class="row"><div><b>'+magicLine(x,a)+'</b><p>'+ (traitNotes[a.effect]||effects[a.effect])+'</p></div><button onclick="changeMagic('+j+')" '+(s.gems<magicCost(x,j)?'disabled':'')+'>Trocar '+icon(7,18)+magicCost(x,j).toLocaleString('pt-BR')+'</button></div>').join('')+
  (n<4?'<button class="wide primary" onclick="changeMagic('+n+')" '+(s.gems<magicCost(x,n)?'disabled':'')+'>Adicionar atributo '+icon(7,21)+magicCost(x,n)+'</button>':'<p class="gold">Todos os espaços mágicos estão preenchidos.</p>')+
  fastMagicButton(x)+'<button class="wide" onclick="leaveMagic()">Voltar</button>'
 }
@@ -1395,11 +1418,14 @@ function showTip(ev){
  const id=Number(target.dataset.item)
  if(bubble?.isConnected&&bubble.item===id)return
  removeTip()
- const x=s.gear.find(z=>z.id===id)||s.bag.find(z=>z.id===id)
+ const x=s.gear.find(z=>z?.id===id)||s.bag.find(z=>z.id===id)
  if(!x)return
  bubble=document.createElement('div');bubble.item=id;bubble.className='itemTip'
  bubble.innerHTML=itemCard(x)
- if(!s.gear.includes(x))bubble.innerHTML+='<hr>Em uso · '+attributes(s.gear[compareIndex(x)])
+ if(!s.gear.includes(x)){
+  const current=s.gear[compareIndex(x)]
+  bubble.innerHTML+=current?'<hr>Em uso · '+attributes(current):'<hr>Espaço livre'
+ }
  ;(dialog.open?dialog:document.body).append(bubble)
  const r=target.getBoundingClientRect(),w=bubble.offsetWidth,h=bubble.offsetHeight
  bubble.style.left=Math.max(6,Math.min(innerWidth-w-6,r.right+w+12<=innerWidth?r.right+8:r.left-w-8))+'px'
@@ -1458,7 +1484,12 @@ function evolutionView(){
  '<button class="primary wide" '+(!ready?'disabled':'')+' onclick="finishEvolution()">Evoluir e consumir '+required+(required===1?' cópia':' cópias')+'</button>'+fastGradeButton(x,others.length)+back
 }
 
-function slot(x,sel=false){const idx=s.gear.indexOf(x);return '<button class="slot '+(sel?'selected':'')+'" style="border-color:'+colors[x.grade||0]+'77" '+itemAttrs(x)+' onclick="choice='+idx+';openPanel(\'Forja\')">'+itemArt(x,47)+'Nv. '+x.l+'</button>'}
+function emptyLabel(i){
+ return slots[gearTypes[i]]+(gearTypes[i]===5?' '+(i-4):'')
+}
+function slot(x,idx,sel=false){
+ if(!x)return '<button class="slot vacant" onclick="openPanel(\'Inventário\')" title="Espaço livre · Abrir inventário">'+emptyLabel(idx)+'</button>'
+ return '<button class="slot '+(sel?'selected':'')+'" style="border-color:'+colors[x.grade||0]+'77" '+itemAttrs(x)+' onclick="choice='+idx+';openPanel(\'Forja\')">'+itemArt(x,47)+'Nv. '+x.l+'</button>'}
 function node(n){
  return '<button title="Fase '+n+'" class="node '+(s.stage===n?'current':n<=s.cleared?'done':'')+'" '+(n>s.cleared+1?'disabled':'')+' onclick="go('+n+')">'+(n%5?'':icon(n===100?9:8,36))+n+'</button>'
 }
@@ -1494,7 +1525,7 @@ function draw(){
  html('#attackStat','<span>'+svg('speed')+'</span>Vel. de ataque <b>+'+t.haste+'%</b>')
  html('#attackTime', 'Idle · 1 golpe a cada '+(delay/1000).toLocaleString('pt-BR',{maximumFractionDigits:2})+' s em '+s.speed+'×')
  if(timer&&Math.abs(delay-attackDelay)>.0001)schedule()
- html('#gear',s.gear.map(x=>slot(x)).join(''))
+ html('#gear',s.gear.map((x,i)=>slot(x,i)).join(''))
  if(dirty){
  const family=routeOrder[r];$('#scene').className='zone'+family
  html('#title','<div>⟡ &nbsp; '+(cycle()?'NG+'+cycle()+' · ':'')+'FASE '+String(s.stage).padStart(2,'0')+' / 100 &nbsp; ⟡</div>'+lands[r])
@@ -1580,11 +1611,18 @@ function scrapPreview(){
 }
 function pickCell(index,worn){
  picked=(worn?s.gear:s.bag)[index]
+ if(!picked)return
  if(picked.i===5)ringSlot=worn?index:(power(s.gear[6])<power(s.gear[5])?6:5)
  render()
  $('.compare').scrollIntoView?.({block:'nearest'})
 }
 function browseBag(step){bagPage+=step;picked=null;render()}
+function removeEquipment(i){
+ if(!unequip(i))return
+ picked=null
+ bagPage=Math.floor((s.bag.length-1)/24)
+ update()
+}
 function wearSelected(){equip(picked,compareIndex(picked));picked=null;update()}
 let batch=null
 const bulkPage='Reciclagem em massa'
@@ -1595,7 +1633,7 @@ function startBatch(){
  filterBatch()
 }
 function filterBatch(){
- const limits=slots.map((_,i)=>Math.min(...s.gear.filter(x=>x.i===i).map(x=>x.l)))
+ const limits=slots.map((_,i)=>Math.min(...gearTypes.flatMap((type,j)=>type===i?[s.gear[j]?.l||0]:[])))
  batch.filtered=batch.snapshot.filter(x=>(batch.includeForged||!(x.grade>=4))&&batch.kinds[x.kind]&&(batch.type<0||x.i===batch.type)&&
   (!batch.max||x.l<=Number(batch.max))&&(!batch.plain||!x.magic.length)&&(!batch.lower||x.l<limits[x.i]))
  batch.selected=new Set(batch.filtered)
@@ -1635,7 +1673,7 @@ function batchView(){
  '<button aria-label="Anterior" '+(!b.offset?'disabled':'')+' onclick="batch.offset-=24;render()">‹</button>'+(1+b.offset/24)+' / '+pages+'<button aria-label="Próxima" '+(b.offset+24>=list.length?'disabled':'')+' onclick="batch.offset+=24;render()">›</button></div>'
  const grid=list.length?'<div class="bulkGrid">'+list.slice(b.offset,b.offset+24).map((x,j)=>
  '<button class="cell" '+itemAttrs(x)+' style="--edge:'+colors[x.grade||0]+'" aria-pressed="'+b.selected.has(x)+'" '+(review?'aria-disabled="true"':'onclick="switchBatchItem('+(b.offset+j)+')"')+'>'+itemArt(x)+'<b>'+x.l+'</b>'+(b.selected.has(x)?'<em>✓</em>':'')+'</button>').join('')+'</div>':'<p class="box">Nenhuma peça corresponde aos filtros atuais.</p>'
- const warnings=[chosen.filter(x=>x.kind===1).length+' de conjunto',chosen.filter(x=>x.kind===2).length+' relíquias',chosen.filter(x=>x.magic.length).length+' com magia']
+ const warnings=[chosen.filter(x=>x?.kind===1).length+' de conjunto',chosen.filter(x=>x.kind===2).length+' relíquias',chosen.filter(x=>x.magic.length).length+' com magia']
  return '<div class="bulk">'+(review?'<p class="gold">A reciclagem é permanente. Confira as peças antes de confirmar.</p><p>'+warnings.join(' · ')+'</p>':filters)+totals+nav+grid+
  (review?'<button class="wide primary" onclick="commitBatch()">Confirmar reciclagem de '+fmt(chosen.length)+' peça(s)</button><button class="wide" onclick="reviewBatch(false)">Voltar à seleção</button>':'<button class="wide primary" '+(chosen.length?'':'disabled')+' onclick="reviewBatch(true)">Revisar seleção</button>')+
  '<button class="wide" onclick="batch=null;returnToBag()">Cancelar e voltar à mochila</button></div>'
@@ -1648,8 +1686,8 @@ function inventory(){
  const start=bagPage*24
  const upgrade=bestItems().some((x,i)=>x!==s.gear[i])
  function cell(x,index,worn=false){
-  if(!x)return '<span class="cell empty"></span>'
-  const better=!worn&&power(x)>Math.min(...s.gear.filter(y=>y.i===x.i).map(power))
+  if(!x)return worn?'<span class="cell vacant">'+emptyLabel(index)+'</span>':'<span class="cell empty"></span>'
+  const better=!worn&&power(x)>Math.min(...gearTypes.flatMap((type,j)=>type===x.i?[power(s.gear[j])]:[]))
   return '<button class="cell '+(picked===x?'chosen':'')+'" '+itemAttrs(x)+' style="--edge:'+colors[x.grade||0]+'" onclick="pickCell('+index+','+worn+')">'+itemArt(x,42)+'<b>'+x.l+'</b>'+(better?'<em>↑</em>':'')+'</button>'
  }
  const side=ids=>'<div class="rail">'+ids.map(i=>cell(s.gear[i],i,true)).join('')+'</div>'
@@ -1657,8 +1695,8 @@ function inventory(){
  if(picked&&(s.gear.includes(picked)||s.bag.includes(picked))){
   const x=picked,worn=s.gear.includes(x),diff=power(x)-power(s.gear[compareIndex(x)])
   detail='<div>'+itemCard(x)+(worn?'':'<span>Poder vs. atual · '+(diff>0?'+':'')+diff+'</span>')+'</div>'
-  if(x.i===5&&!worn)detail+='<div class="ringChoice">Substituir '+[5,6].map(i=>'<button class="'+(ringSlot===i?'primary':'')+'" onclick="ringSlot='+i+';render()">Anel '+(i-4)+'</button>').join('')+'</div>'
-  detail+=worn?'<button onclick="choice='+s.gear.indexOf(x)+';openPanel(\'Forja\')">Forjar</button>':'<button onclick="wearSelected()">Equipar</button><button class="scrap" onclick="previewScrap()">Desmontar</button>'
+  if(x.i===5&&!worn)detail+='<div class="ringChoice">Usar no '+[5,6].map(i=>'<button class="'+(ringSlot===i?'primary':'')+'" onclick="ringSlot='+i+';render()">Anel '+(i-4)+'</button>').join('')+'</div>'
+  detail+=worn?'<button onclick="removeEquipment('+s.gear.indexOf(x)+')">Desequipar</button><button onclick="choice='+s.gear.indexOf(x)+';openPanel(\'Forja\')">Forjar</button>':'<button onclick="wearSelected()">Equipar</button><button class="scrap" onclick="previewScrap()">Desmontar</button>'
   detail+='<button onclick="openEvolution(picked)">Evoluir</button><button onclick="openMagic(picked)">Magia</button><button onclick="openInheritance(picked)">Herdar</button>'
  }
  return '<div class="inventory"><div class="doll">'+side([1,0,4,6])+'<div class="model"><img src="'+portrait(s)+'" alt=""><b>'+s.nick+' · Nv. '+s.level+'</b></div>'+side([2,3,5,7])+'</div>'+
@@ -1681,15 +1719,21 @@ function render(){
  }else if(page==='New Game+'){
  t='<div class="box row">'+icon(9,64)+'<div><b>Campanha concluída</b><p>New Game+ '+(cycle()+1)+' · 100 fases</p></div></div><p>O mapa volta à fase 1 com todos os baús renovados. Os inimigos ganham vida e ataque. O próximo mega baú contém um conjunto de nível '+(tier()+60)+'.</p><p>Você mantém o nível do herói, a vida atual, o inventário, os recursos e a forja. As peças de maior poder serão equipadas. As substituídas voltarão à mochila. Confira os bônus de conjunto após a troca.</p><button class="primary wide" onclick="beginCycle()">Começar New Game+ '+(cycle()+1)+'</button><button class="wide" onclick="closePanel()">Continuar na campanha atual</button>'
  }else if(page==='Forja'){
- let x=s.gear[choice],m=forgeMods(x)
- t=resources()+'<div class="grid">'+s.gear.map((x,i)=>slot(x,i===choice)).join('')+'</div>'+itemCard(x)+'<button class="wide" onclick="openEvolution(s.gear[choice])">'+(copiesNeeded(x)?'Evoluir para '+grades[copiesNeeded(x)]+' · '+donors(x).length+'/'+copiesNeeded(x)+' cópias disponíveis':'Grau máximo · Único')+'</button>'
+ if(!s.gear[choice])choice=Math.max(0,s.gear.findIndex(Boolean))
+ const x=s.gear[choice]
+ t=resources()+'<div class="grid">'+s.gear.map((x,i)=>slot(x,i,i===choice)).join('')+'</div>'
+ if(!x)t+='<p>Equipe uma peça para começar a forjar.</p><button class="wide" onclick="openPanel(\'Inventário\')">Abrir inventário</button>'
+ else{
+ const m=forgeMods(x)
+ t+=itemCard(x)+'<button class="wide" onclick="removeEquipment('+choice+')">Desequipar</button>'+'<button class="wide" onclick="openEvolution(s.gear[choice])">'+(copiesNeeded(x)?'Evoluir para '+grades[copiesNeeded(x)]+' · '+donors(x).length+'/'+copiesNeeded(x)+' cópias disponíveis':'Grau máximo · Único')+'</button>'
  t+='<button class="wide" onclick="openInheritance(s.gear[choice])">Herdar de outra peça</button><button class="wide" onclick="openMagic(s.gear[choice])">Atributos mágicos · '+x.magic.length+'/4</button>'
- t+='<p>O grau pertence à peça. De Épico a Único, só na forja. Os outros aprimoramentos valem para o tipo inteiro. Os preços já incluem os multiplicadores indicados.</p>'
+ t+='<p>O grau pertence à peça. De Épico a Único, só na forja. Os outros aprimoramentos valem para o tipo inteiro.</p>'
  t+=['Grau','Refinamento','Treino crítico','Encantamento de fogo'].map((a,j)=>{
  if(j===0)return ''
  let [g,c]=cost(choice,j),max=m[j]>=caps[j]
- return '<div class="row"><div>'+a+' '+m[j]+'/'+caps[j]+'<p>'+(max?'Máximo':forgePreview(x,j))+'</p></div><button class="forgeCost" '+(max||g>s.gold||c>s.gems?'disabled':'')+' onclick="forge(choice,'+j+');update()">'+(max?'Máximo':'<span>'+icon(6,21)+g.toLocaleString('pt-BR')+' <b>×'+multiplier(choice,j)+'</b></span>'+(c?'<span>'+icon(7,21)+c+' <b>×'+2**m[j]+'</b></span>':''))+'</button></div>'+fastButton(choice,j)
+ return '<div class="row"><div>'+a+' '+m[j]+'/'+caps[j]+'<p>'+(max?'Máximo':forgePreview(x,j))+'</p></div><button class="forgeCost" '+(max||g>s.gold||c>s.gems?'disabled':'')+' onclick="forge(choice,'+j+');update()">'+(max?'Máximo':'<span>'+icon(6,21)+g.toLocaleString('pt-BR')+'</span>'+(c?'<span>'+icon(7,21)+c+'</span>':''))+'</button></div>'+fastButton(choice,j)
  }).join('')
+ }
  }else if(page==='Mapa'){
  t=(s.cleared===100?ngButton():'')+'<p>'+(cycle()?'New Game+ '+cycle()+' · ':'')+s.cleared+' / 100 concluídas · Baú a cada 5 fases e mega baú ao concluir a fase 100. Recompensas de baú são recebidas uma vez por campanha.</p>'+lands.map((l,r)=>'<h3>'+l+' · Nv. '+monsterLevel(r*10+1)+'–'+monsterLevel(r*10+10)+'</h3><div class="row" style="margin-top:30px;gap:2px">'+Array.from({length:10},(_,i)=>node(r*10+1+i)).join('')+'</div>').join('')
  }else if(page==='Registro'){
