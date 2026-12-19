@@ -367,6 +367,8 @@ input[name=nick]{background:#101823;color:#ffe1aa;padding:10px;border:1px solid 
 #content .heroes small{background:none;color:inherit}
 #enemy .label{max-width:min(330px,38vw)}
 @media(max-width:600px){#enemy .label,#player .label{max-width:40vw;overflow-wrap:anywhere}#content .heroes button{font-size:12px}}
+
+.saveRow{display:flex;gap:8px;align-items:center;margin-top:10px}.saveRow .ability{flex:1;min-width:0;text-align:left}.saveRow .scrap{color:#ffa19a}.fast{color:#ffe098;margin:5px 0 12px}.forgePair{display:flex;gap:6px;flex-wrap:wrap}.forgePair button{flex:auto}
 </style>
 <body class="atHome">
 <div id="home">
@@ -388,7 +390,7 @@ input[name=nick]{background:#101823;color:#ffe1aa;padding:10px;border:1px solid 
 <header><div class="wrap">
 <h1><span id="crest"></span>Eldoria</h1>
 <nav><button class="active" onclick="closePanel()"><span data-icon="battle"></span>Batalha</button><button onclick="openPanel('Inventário')"><span data-icon="bag"></span>Inventário <small id="count"></small></button><button onclick="openPanel('Forja')"><span data-icon="forge"></span>Forja</button></nav>
-<div id="money"></div><button class="square" title="Configurações" onclick="openPanel('Configurações')" data-icon="settings"></button>
+<div id="money"></div><button class="square" title="Menu" aria-label="Menu" onclick="openPanel('Menu')">☰</button>
 </div></header>
 <main class="wrap">
 <aside class="panel">
@@ -413,7 +415,7 @@ input[name=nick]{background:#101823;color:#ffe1aa;padding:10px;border:1px solid 
 <div class="panel history"><div class="row"><h2><span data-icon="scroll"></span>Registro de batalha</h2><button class="link" onclick="openPanel('Registro')">Ver tudo <b>›</b></button></div><div id="log"></div></div>
 </main>
 <dialog><div class="row"><h2 id="heading"></h2><button class="square" onclick="closePanel()">✕</button></div><div id="content"></div></dialog>
-<script>const VERSION='2.1.0'
+<script>const VERSION='2.2.0'
 const SAVE_VERSION=2
 
 const models=[
@@ -697,11 +699,13 @@ function itemStats(x,m=forgeMods(x)){
  }
  return v
 }
-function magicCost(x,index){return index===x.magic.length?[5,12,28,60][index]:10}
+const addCosts=[5,12,28,60]
+function magicCost(x,index){return index===x.magic.length?addCosts[index]:10*2**(x.rerolls||0)}
 function enchant(x,index){
  if(!x||!s.gear.includes(x)&&!s.bag.includes(x)||!Number.isInteger(index)||index<0||index>x.magic.length||index>=4)return false
  const price=magicCost(x,index)
  if(s.gems<price)return false
+ if(index<x.magic.length)x.rerolls=(x.rerolls||0)+1
  s.gems-=price
  x.magic[index]=roll(x.i,x.magic.map(a=>a.effect))
  s.hp=Math.min(s.hp,stats().hp)
@@ -839,7 +843,7 @@ function victory(t=stats()){
  return first&&n%5===0?n:0
 }
 const strikeInterval=t=>1600/(1+t.haste/100)
-function hit(t=stats(),requested){
+function hit(t=stats(),requested,manual=false){
  // Both clocks use battle time. A tie resolves in the hero's favor.
  const events=[]
  let loss=0,chest=0,dead=false
@@ -855,8 +859,8 @@ function hit(t=stats(),requested){
    s.hp=t.hp;spawn()
   }
  }
- mob.enemyClock=(mob.enemyClock??((turn%2)*1600))+strikeInterval(t)
- if(mob.enemyClock>3200+1e-7)incoming()
+ mob.enemyClock=(mob.enemyClock??((turn%2)*1600))+(manual?1600:strikeInterval(t))
+ if(!manual&&mob.enemyClock>3200+1e-7)incoming()
  if(dead)return {dmg:0,loss,crit:false,chest,dead,win:false,events}
  const skill=spellHit(t,requested,events)
  const crit=(s.job===3&&events.includes(classes[3].skills[2]))||Math.random()<t.crit/100
@@ -887,9 +891,9 @@ function equip(x,index=slotIndex(x?.i)){
 }
 const caps=[9,5,3,3]
 function multiplier(i,j){return 3**forgeMods(s.gear[i])[j]}
-function cost(i,j){
- const v=forgeMods(s.gear[i])[j]+1
- return [v*[100,35,60,90][j]*multiplier(i,j),v*[3,0,1,2][j]*2**(v-1)]
+function cost(i,j,level=forgeMods(s.gear[i])[j]){
+ const v=level+1
+ return [v*[100,35,60,90][j]*3**level,v*[3,0,1,2][j]*2**(v-1)]
 }
 function forge(i,j){
  if(!Number.isInteger(j)||j<1||j>=caps.length)return false
@@ -915,7 +919,7 @@ function enterGame(){
  if(hasSave)catchUp(Date.now()-s.time)
  playing=true
  document.body?.classList.remove('atHome')
- draw();schedule()
+ draw();schedule();routeSettings()
 }
 function chooseSave(){
  const input=$('#saveFile')
@@ -957,7 +961,7 @@ function validateBackup(raw){
  check([...v.logs,...(v.chests??[])].every(line=>typeof line==='string'))
  const ids=new Set()
  for(const [j,x] of [...v.gear,...v.bag].entries()){
-  check(int(x.grade??0,0,9)&&int(x.i,0,modern?6:5)&&(j>=v.gear.length||x.i===(j===7?6:Math.min(5,j)))&&int(x.kind,0,2)&&int(x.l,1,100000000))
+  check(int(x.rerolls??0,0,50)&&int(x.grade??0,0,9)&&int(x.i,0,modern?6:5)&&(j>=v.gear.length||x.i===(j===7?6:Math.min(5,j)))&&int(x.kind,0,2)&&int(x.l,1,100000000))
   check(int(x.id,1,v.serial)&&!ids.has(x.id));ids.add(x.id)
   check(Array.isArray(x.magic)&&x.magic.length<=4)
   check(new Set(x.magic.map(a=>a.effect)).size===x.magic.length)
@@ -1028,7 +1032,7 @@ function profiles(){
  return list.sort((a,b)=>b.time-a.time)
 }
 function loadHero(v){
- nextManual=0;s=v;migrateItems()
+ s=v;migrateItems()
  spawn()
  if(v.mob?.id===mob.id&&v.mob.zone===mob.zone&&v.mob.max===mob.max){
   Object.assign(mob,{hp:v.mob.hp,poison:v.mob.poison,frozen:v.mob.frozen,enemyClock:v.mob.enemyClock})
@@ -1074,7 +1078,9 @@ function renderSkills(){
 }
 const extraPages={
  'Novo Jogo':creation,
- Continuar:()=>profiles().map(v=>'<button class="wide ability" onclick="resume(\''+v.id+'\')"><img height="54" src="'+portrait(v)+'">'+summary(v)+' ›</button>').join(''),
+ Continuar:saveList,
+ Menu:()=>'<button class="wide" onclick="exportSave()">Exportar progresso</button><button class="wide" onclick="chooseSave()">Importar progresso</button><button class="wide" onclick="ranking()">Rank Global</button><button class="wide primary" onclick="home()">Salvar e voltar ao início</button>',
+ 'Forja · Herdar':()=>inheritView(),
  Magias:()=>'<h3>'+classOf().name+' · '+titleOf()+'</h3>'+skillList(s.job)+'<p>Recupere mana atacando. Cada 200 níveis concedem +6% de ataque, +4% de vida e +5% de poder mágico.</p><div class="heroes">'+classOf().paths.map((n,i)=>'<div><img src="'+spriteURL('heroes'+s.job+i)+'">'+n+'<br>Nv. '+(i*200||1)+'</div>').join('')+'</div>',
  'Rank Global':()=>rankContent
 }
@@ -1115,6 +1121,140 @@ if(typeof location!=='undefined'&&location.protocol==='https:'){
  }).catch(()=>{})
 }
 
+function saveList(){
+ return profiles().map(v=>`<div class="saveRow"><button class="ability" onclick="resume('${v.id}')"><img height="54" src="${portrait(v)}">${summary(v)} ›</button><button class="scrap" onclick="deleteHero('${v.id}')">Excluir</button></div>`).join('')
+}
+function deleteHero(id){
+ if(playing||page!=='Continuar')return
+ const v=profiles().find(p=>p.id===id)
+ if(!v||!confirm('Excluir permanentemente '+summary(v)+' deste navegador? O inventário e todo o progresso local desse personagem serão apagados.'))return
+ try{localStorage.removeItem(id)}catch{return alert('Não foi possível excluir o personagem.')}
+ showHome()
+ if(profiles().length)render()
+ else closePanel()
+}
+function settingsPath(){
+ return typeof location!=='undefined'&&location.hash==='#/ajustes'
+}
+function routeSettings(){
+ if(settingsPath()){
+  if(playing)openPanel('Configurações')
+  else if(profiles().length)openPanel('Continuar')
+ }else if(page==='Configurações')closePanel()
+}
+
+// Quotes and purchases use the same price function for every step.
+function maxUpgrade(i,j){
+ const start=forgeMods(s.gear[i])[j]
+ let end=start,gold=0,gems=0
+ while(end<caps[j]){
+  const [g,c]=cost(i,j,end)
+  if(gold+g>s.gold||gems+c>s.gems)break
+  gold+=g;gems+=c;end++
+ }
+ return {start,end,gold,gems}
+}
+function fastButton(i,j){
+ const p=maxUpgrade(i,j)
+ if(p.start===caps[j])return ''
+ return '<button class="wide fast" onclick="fastUpgrade('+i+','+j+')" '+(p.end===p.start?'disabled':'')+'>Fast level up · '+(p.end===p.start?'Recursos insuficientes':'até '+p.end+' · '+p.gold+' ouro e '+p.gems+' cristais')+'</button>'
+}
+function fastUpgrade(i,j){
+ if(page!=='Forja'||i!==choice||![1,2,3].includes(j))return
+ const p=maxUpgrade(i,j)
+ if(p.end===p.start||!confirm(['','Refinamento','Treino crítico','Encantamento de fogo'][j]+' de '+p.start+' até '+p.end+' por '+p.gold+' ouro e '+p.gems+' cristais?'))return
+ for(let n=p.start;n<p.end;n++)forge(i,j)
+ update()
+}
+function maxMagic(x){
+ let total=0,end=x.magic.length
+ while(end<4&&total+addCosts[end]<=s.gems)total+=addCosts[end++]
+ return {total,end}
+}
+function fastMagicButton(x){
+ const p=maxMagic(x)
+ return p.total?'<button class="wide fast" onclick="fastMagic()">Fast level up · '+p.end+'/4 atributos · '+p.total+' cristais</button>':''
+}
+function fastMagic(){
+ if(page!=='Forja · Magia')return
+ const x=magicTarget,p=maxMagic(x)
+ if(!p.total||!confirm('Preencher até '+p.end+' espaços por '+p.total+' cristais? Os atributos atuais serão mantidos.'))return
+ for(let i=x.magic.length;i<p.end;i++)if(!enchant(x,i))break
+ update()
+}
+function gradePlan(x,available){
+ let grade=x.grade||0,count=0
+ while(grade<caps[0]&&count+grade+1<=available)count+=++grade
+ return {grade,count}
+}
+function fastGradeButton(x,available){
+ const p=gradePlan(x,available)
+ return p.count?'<button class="wide fast" onclick="fastGrade()">Fast level up · '+grades[p.grade]+' · '+p.count+' cópia(s)</button>':''
+}
+const itemBrief=x=>'#'+x.id+' · Nv. '+x.l+' · '+grades[x.grade||0]+' · '+kindName[x.kind]+' · '+x.magic.length+' magia(s)'
+function fastGrade(){
+ if(page!=='Forja · Evolução')return
+ const pool=donors(baseItem).sort((a,b)=>a.kind-b.kind||(a.grade||0)-(b.grade||0)||a.magic.length-b.magic.length||a.l-b.l)
+ const p=gradePlan(baseItem,pool.length)
+ if(!p.count)return
+ const chosen=[...ingredients,...pool.filter(x=>!ingredients.has(x))].slice(0,p.count)
+ if(!confirm('Evoluir '+itemName(baseItem)+' até '+grades[p.grade]+'? Cada etapa sorteia a herança de magias. A seleção é completada automaticamente. Estas '+p.count+' peças serão consumidas:\n'+chosen.map(itemBrief).join('\n')))return
+ let x=baseItem
+ while(chosen.length){
+  const next=evolve(x,chosen.splice(0,copiesNeeded(x)))
+  if(!next)break
+  x=next
+ }
+ leaveEvolution(x)
+ html('#evoStatus',itemName(x)+' · '+grades[x.grade||0])
+}
+
+let heir,ancestor,inheritOrigin
+function inheritanceSources(target){
+ return [...s.gear,...s.bag].filter(x=>x!==target&&x.i===target.i&&(!s.gear.includes(target)||!s.gear.includes(x)))
+}
+function inheritedItem(target,source){
+ return {...target,grade:source.grade||0,kind:source.kind,magic:source.magic.map(a=>({...a})),rerolls:Math.max(target.rerolls||0,source.rerolls||0)}
+}
+function inherit(target,source){
+ if(!target||(!s.gear.includes(target)&&!s.bag.includes(target))||!inheritanceSources(target).includes(source))return false
+ const equipped=s.gear.indexOf(source)
+ Object.assign(target,inheritedItem(target,source))
+ if(equipped>=0){
+  s.gear[equipped]=target
+  s.bag.splice(s.bag.indexOf(target),1)
+ }else s.bag.splice(s.bag.indexOf(source),1)
+ s.hp=Math.min(s.hp,stats().hp)
+ log('Herança · #'+source.id+' → '+itemName(target)+' #'+target.id+' · '+grades[target.grade])
+ return true
+}
+function openInheritance(target){
+ inheritOrigin=page;heir=target;ancestor=null
+ page='Forja · Herdar';dialog.scrollTop=0;render()
+}
+function selectAncestor(id){
+ ancestor=inheritanceSources(heir).find(x=>x.id===id)
+ render()
+}
+function leaveInheritance(){
+ page=inheritOrigin;picked=heir;heir=ancestor=null;dialog.scrollTop=0;update()
+}
+function confirmInheritance(){
+ if(page!=='Forja · Herdar'||!ancestor)return
+ const message='Consumir '+itemName(ancestor)+' '+itemBrief(ancestor)+' e substituir o grau, a categoria e as magias de '+itemName(heir)+' #'+heir.id+'?'+(s.gear.includes(ancestor)?' A nova peça será equipada.':'')+' Esta ação é permanente.'
+ if(confirm(message)&&inherit(heir,ancestor))leaveInheritance()
+}
+function inheritView(){
+ const list=inheritanceSources(heir)
+ const candidates=list.map(x=>'<button '+itemAttrs(x)+' class="'+(x===ancestor?'chosen':'')+'" onclick="selectAncestor('+x.id+')">'+itemArt(x,40)+'<span>'+itemName(x)+(s.gear.includes(x)?' · Em uso':'')+'<br>'+itemBrief(x)+'</span></button>').join('')
+ const result=ancestor?inheritedItem(heir,ancestor):null
+ return '<h3>Destino · peça mantida</h3><div class="row">'+itemArt(heir,48)+itemCard(heir)+'</div>'+
+ '<p>O destino mantém nome, nível e ícone. Recebe grau, categoria e todos os atributos mágicos da origem. Os valores base e o conjunto seguem o modelo de destino. Vale o maior contador de trocas das duas peças. Os aprimoramentos do tipo permanecem.</p>'+
+ '<h3>Origem · peça consumida</h3>'+(list.length?'<div class="donors">'+candidates+'</div>':'<p>Falta outra peça deste tipo na mochila.</p>')+
+ (result?'<h3>Resultado</h3><div class="row">'+itemArt(result,48)+itemCard(result)+'</div><p>'+attributes(result)+'</p><button class="primary wide" onclick="confirmInheritance()">Herdar e consumir #'+ancestor.id+'</button>':'')+
+ '<button class="wide" onclick="leaveInheritance()">Voltar</button>'
+}
+
 const $=q=>document.querySelector(q),html=(q,t)=>{if($(q).innerHTML!==t)$(q).innerHTML=t}
 const paths={battle:'M3 3l4 1 13 14-2 2L4 7z M14 20l6-6M16 8l4-4-1 4-3 3M9 14l-6 6M4 14l6 6',bag:'M8 6V4q4-4 8 0v2M5 21q-2 0-2-2V11Q3 5 9 5h6q6 0 6 6v8q0 2-2 2zM7 21v-7h10v7M10 9h4',forge:'M3 20L14 9l2 2L5 22z M9 6l5-4 8 8-4 5z',settings:'M10 2h4l1 3 3 1 3 0 1 4-2 2 2 3-2 4-4-1-2 4h-4l-2-4-4 1-2-4 2-3-2-2 1-4h4l2-1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',map:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17M15 5v17',scroll:'M6 18V5q0-3 3-3h10q3 0 3 5h-5M19 2q-3 0-3 4v12q0 4-3 4H5q-3 0-3-4h10q0 4 2 4M9 8h4M9 12h4',shield:'M3 4l9-2 9 2v7q0 6-9 11-9-5-9-11z',crit:'M13 2L4 14h7l-1 8 10-13h-8z',fire:'M12 2q0 6-5 9l-1-4Q-3 23 12 22 27 21 12 2z',speed:'M3 5l8 7-8 7M13 5l8 7-8 7'}
 const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k]+'"/></svg>'
@@ -1127,8 +1267,8 @@ let page='',choice=0,timer,last=Date.now(),notice,storageOK=true
 function decodeSave(raw){
  const state=JSON.parse(raw)||fresh()
  if(state.packedBag){
-  state.bag=state.packedBag.map(([i,l,kind,id,...traits])=>({i,l,kind,id,grade:state.format===2?traits.shift():undefined,magic:traits.map(n=>({effect:Math.floor(n/10),rank:n%10}))}))
-  delete state.packedBag
+  state.bag=state.packedBag.map(([i,l,kind,id,...traits])=>({i,l,kind,id,...(state.bagRolls?.[id]?{rerolls:state.bagRolls[id]}:{}),grade:state.format===2?traits.shift():undefined,magic:traits.map(n=>({effect:Math.floor(n/10),rank:n%10}))}))
+  delete state.packedBag;delete state.bagRolls
  }
  return state
 }
@@ -1137,6 +1277,7 @@ function saveState(){
  const state={...s,power:heroPower(),mob,turn,version:VERSION,format:SAVE_VERSION}
  if(s.bag.length>4000){
   state.packedBag=s.bag.map(x=>[x.i,x.l,x.kind,x.id,x.grade||0,...x.magic.map(a=>10*a.effect+a.rank)])
+  state.bagRolls=Object.fromEntries(s.bag.filter(x=>x.rerolls).map(x=>[x.id,x.rerolls]))
   delete state.bag
  }
  return state
@@ -1161,7 +1302,7 @@ const region=()=>Math.floor((s.stage-1)/10)
 const statLabels={spell:'Poder mágico',dodge:'Esquiva',atk:'Ataque',haste:'Velocidade de ataque',hp:'Vida máxima',def:'Defesa',crit:'Crítico',fire:'Dano de fogo',regen:'Regeneração a cada 2 golpes',xp:'XP por vitória',leech:'Roubo de vida',execute:'Execução',freeze:'Congelamento',poison:'Veneno',gold:'Ouro por vitória'}
 const statValue=(k,n)=>n+(['atk','def','hp','fire'].includes(k)?'':'%')
 const traitNotes=['Recupera uma fração da vida máxima a cada dois golpes contra o mesmo inimigo.','Um crítico causa 175% do ataque.','Aumenta a experiência recebida em combate.','Cura uma parte do dano efetivo.','Chance por golpe de eliminar um inimigo comum. Guardiões são imunes.','Chance por golpe de cancelar o próximo ataque inimigo.','Chance de causar 2,5% da vida máxima do alvo por golpe durante três golpes.','Aumenta o ouro recebido em combate.']
-traitNotes[12]='Aumenta a frequência dos golpes do herói sem acelerar o inimigo.'
+traitNotes[12]='Acelera os golpes automáticos e o progresso offline. Cada clique manual ataca na hora.'
 function itemArt(x,size=46){
  const art=x.i===0?classOf().art:x.i,n=modelIndex(x),row=Math.floor(n/10)
  const left=[91,86,80,93,86,85,83,85,92,83,83][art]+n%10*[129.1,130.1,131.6,128.6,130.2,130.2,130.7,130.4,129,130.7,130.7][art]
@@ -1233,15 +1374,15 @@ function leaveMagic(){
 }
 function changeMagic(j){
  const x=magicTarget
- if(j<x.magic.length&&!confirm('Substituir '+magicLine(x,x.magic[j])+' por outro atributo aleatório?'))return
+ if(j<x.magic.length&&!confirm('Substituir '+magicLine(x,x.magic[j])+' por outro atributo aleatório por '+magicCost(x,j)+' cristais?'))return
  if(enchant(x,j))update()
 }
 function magicView(){
  const x=magicTarget,n=x.magic.length
- return resources()+'<div class="row">'+itemArt(x,62)+itemCard(x)+'</div><p>Cada peça guarda até quatro atributos diferentes. O sorteio altera somente o atributo escolhido.</p>'+
- x.magic.map((a,j)=>'<div class="row"><div><b>'+magicLine(x,a)+'</b><p>'+ (traitNotes[a.effect]||effects[a.effect])+'</p></div><button onclick="changeMagic('+j+')" '+(s.gems<10?'disabled':'')+'>Trocar '+icon(7,18)+'10</button></div>').join('')+
+ return resources()+'<div class="row">'+itemArt(x,62)+itemCard(x)+'</div><p>Cada peça guarda até quatro atributos diferentes. Cada troca dobra o custo da próxima nesta peça. Trocas realizadas · '+(x.rerolls||0)+'.</p>'+
+ x.magic.map((a,j)=>'<div class="row"><div><b>'+magicLine(x,a)+'</b><p>'+ (traitNotes[a.effect]||effects[a.effect])+'</p></div><button onclick="changeMagic('+j+')" '+(s.gems<magicCost(x,j)?'disabled':'')+'>Trocar '+icon(7,18)+magicCost(x,j).toLocaleString('pt-BR')+' (×'+(2**(x.rerolls||0))+')</button></div>').join('')+
  (n<4?'<button class="wide primary" onclick="changeMagic('+n+')" '+(s.gems<magicCost(x,n)?'disabled':'')+'>Adicionar atributo '+icon(7,21)+magicCost(x,n)+'</button>':'<p class="gold">Todos os espaços mágicos estão preenchidos.</p>')+
- '<button class="wide" onclick="leaveMagic()">Voltar</button>'
+ fastMagicButton(x)+'<button class="wide" onclick="leaveMagic()">Voltar</button>'
 }
 
 function itemAttrs(x){return ' data-item="'+x.id+'" aria-label="'+itemName(x)+' Nv. '+x.l+' · '+attributes(x)+'" '}
@@ -1314,7 +1455,7 @@ function evolutionView(){
  (list?'<div class="donors">'+list+'</div>':'')+
  (tracking(x)||missing>0?'<button class="wide" onclick="trackDrop()">'+(tracking(x)?'Cancelar busca':(s.target?'Trocar busca':'Buscar cópias')+' · faltam '+missing)+'</button><p>A busca direciona os próximos equipamentos de monstros para este modelo. Chance de equipamento por vitória · '+tuning('drop')+'%.</p>':'')+
  '<p>A peça principal mantém o modelo e a categoria. '+(x.magic.length?'Cada atributo mágico tem 70% de chance de ser mantido. Os demais são sorteados novamente.':'Nenhuma magia será adicionada.')+'</p>'+
- '<button class="primary wide" '+(!ready?'disabled':'')+' onclick="finishEvolution()">Evoluir e consumir '+required+(required===1?' cópia':' cópias')+'</button>'+back
+ '<button class="primary wide" '+(!ready?'disabled':'')+' onclick="finishEvolution()">Evoluir e consumir '+required+(required===1?' cópia':' cópias')+'</button>'+fastGradeButton(x,others.length)+back
 }
 
 function slot(x,sel=false){const idx=s.gear.indexOf(x);return '<button class="slot '+(sel?'selected':'')+'" style="border-color:'+colors[x.grade||0]+'77" '+itemAttrs(x)+' onclick="choice='+idx+';openPanel(\'Forja\')">'+itemArt(x,47)+'Nv. '+x.l+'</button>'}
@@ -1351,7 +1492,7 @@ function draw(){
  html('#attributes',['Ataque','Defesa','Crítico','Dano de fogo'].map((a,i)=>'<div class="row"><span style="color:'+['#ed9380','#86b9ee','#f1cb68','#ff9855'][i]+'">'+svg(['battle','shield','crit','fire'][i])+'</span>'+a+'<b>'+[t.atk,t.def,t.crit+'%',t.fire][i]+'</b></div>').join(''))
  const delay=strikeInterval(t)/s.speed
  html('#attackStat','<span>'+svg('speed')+'</span>Vel. de ataque <b>+'+t.haste+'%</b>')
- html('#attackTime', '1 golpe a cada '+(delay/1000).toLocaleString('pt-BR',{maximumFractionDigits:2})+' s em '+s.speed+'×')
+ html('#attackTime', 'Idle · 1 golpe a cada '+(delay/1000).toLocaleString('pt-BR',{maximumFractionDigits:2})+' s em '+s.speed+'×')
  if(timer&&Math.abs(delay-attackDelay)>.0001)schedule()
  html('#gear',s.gear.map(x=>slot(x)).join(''))
  if(dirty){
@@ -1376,18 +1517,11 @@ function draw(){
  if(api)syncRank().catch(()=>{})
 }
 function toast(t){clearTimeout(notice);html('#toast',t);notice=setTimeout(()=>html('#toast',''),3300)}
-let nextManual=0
-function manualAttack(k){
- const now=performance.now()
- if(now<nextManual||k!==undefined&&!readySkill(k))return
- nextManual=now+strikeInterval(stats())/s.speed
- fight(k)
- if(s.auto)schedule()
-}
-function fight(k){
+function manualAttack(k){fight(k,true)}
+function fight(k,manual=false){
  if(k!==undefined&&!readySkill(k))return
- let a=hit(stats(),k)
- if(a.dmg)$('#player img').animate([{translate:'0'},{translate:'22%'},{translate:'0'}],Math.min(280,attackDelay*.86))
+ let a=hit(stats(),k,manual)
+ if(a.dmg)$('#player img').animate([{translate:'0'},{translate:'22%'},{translate:'0'}],manual?160:Math.min(280,attackDelay*.86))
  if(a.loss)$('#enemy img').animate([{translate:'0'},{translate:'-20%'},{translate:'0'}],{duration:250,delay:180})
  for(let [id,d] of [['enemy',a.dmg],['player',a.loss]])if(d){
  let e=document.createElement('b');e.textContent='−'+d
@@ -1414,7 +1548,10 @@ function schedule(){
  },attackDelay)
 }
 function go(n){if(n>s.cleared+1||n>100)return;s.stage=n;s.repeat=false;spawn();draw();closePanel()}
-function closePanel(){dialog.close();page=''}
+function closePanel(){
+ if(page==='Configurações'&&settingsPath())history.replaceState(null,'',location.href.split('#')[0])
+ dialog.close();page=''
+}
 function openPanel(p){if(page!==p){dialog.scrollTop=0;picked=null;bagPage=0};page=p;render();if(!dialog.open)dialog.showModal()}
 function update(){draw();render()}
 function resources(){return '<div class="row">'+icon(6)+'<div>'+s.gold+' ouro</div>'+icon(7)+'<div>'+s.gems+' cristais</div></div>'}
@@ -1522,7 +1659,7 @@ function inventory(){
   detail='<div>'+itemCard(x)+(worn?'':'<span>Poder vs. atual · '+(diff>0?'+':'')+diff+'</span>')+'</div>'
   if(x.i===5&&!worn)detail+='<div class="ringChoice">Substituir '+[5,6].map(i=>'<button class="'+(ringSlot===i?'primary':'')+'" onclick="ringSlot='+i+';render()">Anel '+(i-4)+'</button>').join('')+'</div>'
   detail+=worn?'<button onclick="choice='+s.gear.indexOf(x)+';openPanel(\'Forja\')">Forjar</button>':'<button onclick="wearSelected()">Equipar</button><button class="scrap" onclick="previewScrap()">Desmontar</button>'
-  detail+='<button onclick="openEvolution(picked)">Evoluir</button><button onclick="openMagic(picked)">Magia</button>'
+  detail+='<button onclick="openEvolution(picked)">Evoluir</button><button onclick="openMagic(picked)">Magia</button><button onclick="openInheritance(picked)">Herdar</button>'
  }
  return '<div class="inventory"><div class="doll">'+side([1,0,4,6])+'<div class="model"><img src="'+portrait(s)+'" alt=""><b>'+s.nick+' · Nv. '+s.level+'</b></div>'+side([2,3,5,7])+'</div>'+
  '<div class="row bagtitle"><b>Mochila · '+total+'</b><div><button onclick="browseBag(-1)" '+(!bagPage?'disabled':'')+'>‹</button> '+(bagPage+1)+' / '+pages+' <button onclick="browseBag(1)" '+(bagPage+1>=pages?'disabled':'')+'>›</button></div></div>'+
@@ -1546,12 +1683,12 @@ function render(){
  }else if(page==='Forja'){
  let x=s.gear[choice],m=forgeMods(x)
  t=resources()+'<div class="grid">'+s.gear.map((x,i)=>slot(x,i===choice)).join('')+'</div>'+itemCard(x)+'<button class="wide" onclick="openEvolution(s.gear[choice])">'+(copiesNeeded(x)?'Evoluir para '+grades[copiesNeeded(x)]+' · '+donors(x).length+'/'+copiesNeeded(x)+' cópias disponíveis':'Grau máximo · Único')+'</button>'
- t+='<button class="wide" onclick="openMagic(s.gear[choice])">Atributos mágicos · '+x.magic.length+'/4</button>'
+ t+='<button class="wide" onclick="openInheritance(s.gear[choice])">Herdar de outra peça</button><button class="wide" onclick="openMagic(s.gear[choice])">Atributos mágicos · '+x.magic.length+'/4</button>'
  t+='<p>O grau pertence à peça. De Épico a Único, só na forja. Os outros aprimoramentos valem para o tipo inteiro. Os preços já incluem os multiplicadores indicados.</p>'
  t+=['Grau','Refinamento','Treino crítico','Encantamento de fogo'].map((a,j)=>{
  if(j===0)return ''
  let [g,c]=cost(choice,j),max=m[j]>=caps[j]
- return '<div class="row"><div>'+a+' '+m[j]+'/'+caps[j]+'<p>'+(max?'Máximo':forgePreview(x,j))+'</p></div><button class="forgeCost" '+(max||g>s.gold||c>s.gems?'disabled':'')+' onclick="forge(choice,'+j+');update()">'+(max?'Máximo':'<span>'+icon(6,21)+g.toLocaleString('pt-BR')+' <b>×'+multiplier(choice,j)+'</b></span>'+(c?'<span>'+icon(7,21)+c+' <b>×'+2**m[j]+'</b></span>':''))+'</button></div>'
+ return '<div class="row"><div>'+a+' '+m[j]+'/'+caps[j]+'<p>'+(max?'Máximo':forgePreview(x,j))+'</p></div><button class="forgeCost" '+(max||g>s.gold||c>s.gems?'disabled':'')+' onclick="forge(choice,'+j+');update()">'+(max?'Máximo':'<span>'+icon(6,21)+g.toLocaleString('pt-BR')+' <b>×'+multiplier(choice,j)+'</b></span>'+(c?'<span>'+icon(7,21)+c+' <b>×'+2**m[j]+'</b></span>':''))+'</button></div>'+fastButton(choice,j)
  }).join('')
  }else if(page==='Mapa'){
  t=(s.cleared===100?ngButton():'')+'<p>'+(cycle()?'New Game+ '+cycle()+' · ':'')+s.cleared+' / 100 concluídas · Baú a cada 5 fases e mega baú ao concluir a fase 100. Recompensas de baú são recebidas uma vez por campanha.</p>'+lands.map((l,r)=>'<h3>'+l+' · Nv. '+monsterLevel(r*10+1)+'–'+monsterLevel(r*10+10)+'</h3><div class="row" style="margin-top:30px;gap:2px">'+Array.from({length:10},(_,i)=>node(r*10+1+i)).join('')+'</div>').join('')
@@ -1559,10 +1696,10 @@ function render(){
  const entries=arr=>arr.map(l=>'<p class="box">'+l+'</p>').join('')
  t='<h3>Baús recebidos</h3>'+(entries(s.chests||[])||'O primeiro baú chega na fase 5.')+'<h3>Últimos eventos</h3>'+entries(s.logs)
  }
- else t=settingsView()
+ else if(page==='Configurações')t=settingsView()
  html('#content',((page==='Inventário'||page==='Forja')?'<div id="evoStatus"></div>':'')+t)
  if(page==='Novo Jogo')chooseClass(chosen)
- if(page==='Forja · Evolução'&&$('.donors'))$('.donors').scrollTop=donorScroll
+ if((page==='Forja · Evolução'||page==='Forja · Herdar')&&$('.donors'))$('.donors').scrollTop=donorScroll
  if(hoverId&&dialog.open){
   const target=dialog.querySelector('[data-item="'+hoverId+'"]')
   if(target&&target.matches(':hover'))showTip({target})
@@ -1601,4 +1738,19 @@ function settingsView(){
 document.addEventListener('visibilitychange',()=>{if(playing&&!document.hidden){catchUp(Date.now()-last);draw();if(dialog.open)render();schedule()}})
 dialog.onclick=e=>{if(e.target===dialog&&(e.clientX<dialog.getBoundingClientRect().left||e.clientX>dialog.getBoundingClientRect().right||e.clientY<dialog.getBoundingClientRect().top||e.clientY>dialog.getBoundingClientRect().bottom))closePanel()}
 showHome()
+if(typeof window!=='undefined'){
+ window.addEventListener('hashchange',routeSettings)
+ window.addEventListener('storage',event=>{
+  if(playing&&event.key===key&&event.newValue===null){
+   clearInterval(timer);timer=null;playing=false;closePanel();document.body.classList.add('atHome')
+   alert('Este personagem foi excluído em outra aba.')
+  }
+  if(!playing){
+   showHome()
+   if(page==='Continuar')render()
+  }
+ })
+ dialog.addEventListener('cancel',e=>{e.preventDefault();closePanel()})
+ routeSettings()
+}
 </script></body></html>
