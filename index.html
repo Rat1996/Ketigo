@@ -416,7 +416,7 @@ input[name=nick]{background:#101823;color:#ffe1aa;padding:10px;border:1px solid 
 <div class="panel history"><div class="row"><h2><span data-icon="scroll"></span>Registro de batalha</h2><button class="link" onclick="openPanel('Registro')">Ver tudo <b>›</b></button></div><div id="log"></div></div>
 </main>
 <dialog><div class="row"><h2 id="heading"></h2><button class="square" onclick="closePanel()">✕</button></div><div id="content"></div></dialog>
-<script>const VERSION='2.3.1'
+<script>const VERSION='2.3.2'
 const SAVE_VERSION=2
 
 const models=[
@@ -1396,9 +1396,7 @@ function leaveMagic(){
  page=sourcePage;picked=magicTarget;bagPage=sourceBag;magicTarget=null;update()
 }
 function changeMagic(j){
- const x=magicTarget
- if(j<x.magic.length&&!confirm('Substituir '+magicLine(x,x.magic[j])+' por outro atributo aleatório por '+magicCost(x,j)+' cristais?'))return
- if(enchant(x,j))update()
+ if(enchant(magicTarget,j))update()
 }
 function magicView(){
  const x=magicTarget,n=x.magic.length
