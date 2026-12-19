@@ -385,6 +385,8 @@ button .stone{height:30px;width:30px}
 .stock small{display:block;color:#eee3ca;background:none;font-size:11px;padding:4px 0}
 .absent{opacity:.5}
 @media(max-width:500px){.stock{grid-template-columns:repeat(4,minmax(0,1fr))}.filters{font-size:13px}#content .forgePair button{font-size:12px}}
+
+.smeltRow .ability{padding:0 0 9px}.smeltRow .forgePair{margin:9px 0 0}.smeltRow .stone{flex:none}
 </style>
 <body class="atHome">
 <div id="home">
@@ -431,7 +433,7 @@ button .stone{height:30px;width:30px}
 <div class="panel history"><div class="row"><h2><span data-icon="scroll"></span>Registro de batalha</h2><button class="link" onclick="openPanel('Registro')">Ver tudo <b>›</b></button></div><div id="log"></div></div>
 </main>
 <dialog><div class="row"><h2 id="heading"></h2><button class="square" onclick="closePanel()">✕</button></div><div id="content"></div></dialog>
-<script>const VERSION='3.0.0'
+<script>const VERSION='3.0.2'
 const SAVE_VERSION=2
 
 const models=[
@@ -643,14 +645,28 @@ function migrateEconomy(){
   s.xp=Math.min(s.xp,need()-1)
  }
 }
+const uniqueSocket=a=>a?.effect===socket&&a.gem>=36
+const bound=x=>x?.magic?.some(uniqueSocket)
 function returnStone(a){
+ if(uniqueSocket(a))return
  if(a.effect===socket&&a.gem!=null){s.jewels[a.gem]++;delete a.gem}
 }
 function recover(x){x.magic.forEach(returnStone)}
+function rescueUnique(x){
+ const equipped=s.gear.indexOf(x),stored=s.bag.indexOf(x)
+ if(!bound(x)||(equipped<0&&stored<0))return false
+ const id=x.magic.find(uniqueSocket).gem
+ if(equipped>=0)s.gear[equipped]=null
+ else s.bag.splice(stored,1)
+ s.jewels[id]++
+ s.hp=Math.min(s.hp,stats().hp)
+ log(gemName(id)+' resgatada · '+itemName(x)+' #'+x.id+' destruído')
+ return true
+}
 function setStone(x,j,id){
  if(!x||(!s.gear.includes(x)&&!s.bag.includes(x)))return false
  const a=x.magic[j]
- if(a?.effect!==socket||id!==null&&(!Number.isInteger(id)||!s.jewels[id]))return false
+ if(uniqueSocket(a)||a?.effect!==socket||id!==null&&(!Number.isInteger(id)||!s.jewels[id]))return false
  returnStone(a)
  if(id!==null){s.jewels[id]--;a.gem=id}
  s.hp=Math.min(s.hp,stats().hp)
@@ -746,8 +762,9 @@ function magicRank(r=Math.random()){
  const n=r*155
  return n<85?1:n<135?2:n<146?3:n<153?4:5
 }
-function roll(i,excluded=[]){
- if(!excluded.includes(socket)&&Math.random()<.12)return {effect:socket,rank:1}
+const socketChance=0.0002
+function roll(i,excluded=[],reroll=false){
+ if(reroll&&i===0&&!excluded.includes(socket)&&Math.random()<socketChance)return {effect:socket,rank:1}
  const pool=(i===5?[0,1,2,3,4,5,6,7,12,13,14]:[1,2,5,6,7,8,9,10,11,12,13,14]).filter(k=>!excluded.includes(k))
  return {effect:pool[Math.floor(Math.random()*pool.length)],rank:magicRank()}
 }
@@ -806,6 +823,7 @@ const addCosts=[5,12,28,60]
 function magicCost(x,index){return index===x.magic.length?addCosts[index]:10*2**(x.rerolls?.[index]??0)}
 function enchant(x,index){
  if(!x||!s.gear.includes(x)&&!s.bag.includes(x)||!Number.isInteger(index)||index<0||index>x.magic.length||index>=4)return false
+ if(uniqueSocket(x.magic[index]))return false
  const price=magicCost(x,index)
  if(s.gems<price)return false
  if(index<x.magic.length){
@@ -814,7 +832,7 @@ function enchant(x,index){
   x.rerolls[index]=(x.rerolls[index]??0)+1
  }
  s.gems-=price
- x.magic[index]=roll(x.i,x.magic.map(a=>a.effect))
+ x.magic[index]=roll(x.i,x.magic.map(a=>a.effect),index<x.magic.length)
  s.hp=Math.min(s.hp,stats().hp)
  log(slots[x.i]+' #'+x.id+' · '+effects[x.magic[index].effect]+' Nv. '+x.magic[index].rank)
  return true
@@ -838,17 +856,17 @@ function stats(preview=null,index=slotIndex(preview?.i)){
 }
 const sameIcon=(x,y)=>x.i===y.i&&modelIndex(x)===modelIndex(y)
 const copiesNeeded=x=>(x.grade||0)>=caps[0]?0:(x.grade||0)+1
-function donors(x){return s.bag.filter(y=>y!==x&&sameIcon(x,y))}
+function donors(x){return s.bag.filter(y=>y!==x&&!bound(y)&&sameIcon(x,y))}
 function evolve(x,items){
  if(!x||(!s.bag.includes(x)&&!s.gear.includes(x)))return false
  const required=copiesNeeded(x)
  if(!required||!Array.isArray(items)||items.length!==required)return false
  const chosen=new Set(items)
- if(chosen.size!==required||items.some(y=>y===x||!s.bag.includes(y)||s.gear.includes(y)||!sameIcon(x,y)))return false
+ if(chosen.size!==required||items.some(y=>bound(y)||y===x||!s.bag.includes(y)||s.gear.includes(y)||!sameIcon(x,y)))return false
  const used=x.magic.map(a=>a.effect)
  let inherited=0
  const traits=x.magic.map(a=>{
-  if(Math.random()<.7){inherited++;return {...a}}
+  if(uniqueSocket(a)||Math.random()<.7){inherited++;return {...a}}
   returnStone(a)
   const next=roll(x.i,used);used.push(next.effect);return next
  })
@@ -887,7 +905,7 @@ function salvageTotal(items){
 }
 function salvageBatch(items){
  const chosen=new Set(items)
- if(!chosen.size||chosen.size!==items.length||s.gear.some(x=>chosen.has(x)))return false
+ if(items.some(bound)||!chosen.size||chosen.size!==items.length||s.gear.some(x=>chosen.has(x)))return false
  const remaining=s.bag.filter(x=>!chosen.has(x))
  if(s.bag.length-remaining.length!==chosen.size)return false
  const {gold,gems}=salvageTotal(chosen)
@@ -900,8 +918,9 @@ function salvageBatch(items){
 function dismantle(x,count=1){
  if(!s.bag.includes(x)||s.gear.includes(x)||count!==1)return false
  const {gold,gems}=salvageYield(x)
- recover(x);s.mats[30]++
- s.bag.splice(s.bag.indexOf(x),1)
+ if(bound(x))rescueUnique(x)
+ else {recover(x);s.bag.splice(s.bag.indexOf(x),1)}
+ s.mats[30]++
  s.gold+=gold;s.gems+=gems
  log('Desmontagem · '+count+' × '+slots[x.i]+' Nv. '+x.l+' · +'+gold*count+' ouro · +'+gems*count+' cristais')
  return true
@@ -1360,7 +1379,8 @@ function sourceFilters(items){
  return '<div class="filters"><label>Grau <select onchange="filterSources(\'grade\',this.value)"><option value="">Todos</option>'+options(items.map(x=>x.grade||0),gradeFilter,n=>grades[n])+'</select></label><label>Nível <select onchange="filterSources(\'level\',this.value)"><option value="">Todos</option>'+options(items.map(x=>x.l),levelFilter,n=>n)+'</select></label></div>'
 }
 function inheritanceSources(target){
- return [...s.gear,...s.bag].filter(x=>x&&x!==target&&x.i===target.i&&(!s.gear.includes(x)||!s.gear.includes(target)&&target.l<=s.level))
+ if(bound(target))return []
+ return [...s.gear,...s.bag].filter(x=>x&&!bound(x)&&x!==target&&x.i===target.i&&(!s.gear.includes(x)||!s.gear.includes(target)&&target.l<=s.level))
 }
 function inheritedItem(target,source){
  return {...target,grade:source.grade||0,kind:source.kind,magic:source.magic.map(a=>({...a})),rerolls:source.rerolls?.slice()}
@@ -1395,6 +1415,7 @@ function confirmInheritance(){
  if(confirm(message)&&inherit(heir,ancestor))leaveInheritance()
 }
 function inheritView(){
+ if(bound(heir))return '<p>Esta peça tem uma joia única vinculada. A herança está bloqueada para proteger a joia.</p><button class="wide" onclick="leaveInheritance()">Voltar</button>'
  const all=inheritanceSources(heir),list=all.filter(x=>(!gradeFilter||+gradeFilter===(x.grade||0))&&(!levelFilter||+levelFilter===x.l))
  const candidates=list.map(x=>'<button '+itemAttrs(x)+' class="'+(x===ancestor?'chosen':'')+'" onclick="selectAncestor('+x.id+')">'+itemArt(x,40)+'<span>'+itemName(x)+(s.gear.includes(x)?' · Em uso':'')+'<br>'+itemBrief(x)+'</span></button>').join('')
  const result=ancestor?inheritedItem(heir,ancestor):null
@@ -1407,20 +1428,23 @@ function inheritView(){
 
 function socketRow(x,j){
  const id=x.magic[j].gem
+ if(uniqueSocket(x.magic[j]))return '<div class="box"><div class="ability">'+jewelIcon(id)+'<b class="gold">'+magicLine(x,x.magic[j])+'</b></div><p>Para recuperar a joia, você precisa destruir este equipamento. A joia volta à bolsa e a peça é perdida para sempre.</p><button class="wide scrap" onclick="rescueFromMagic()">Destruir equipamento e resgatar joia</button></div>'
  return '<div class="box"><div class="ability">'+(id==null?'◇':jewelIcon(id))+'<b>'+magicLine(x,x.magic[j])+'</b></div><div class="forgePair"><button onclick="openStones('+j+')">Escolher joia</button>'+(id!=null?'<button onclick="setStone(magicTarget,'+j+',null);update()">Retirar</button>':'')+'<button onclick="changeMagic('+j+')" '+(s.gems<magicCost(x,j)?'disabled':'')+'>Trocar socket · '+magicCost(x,j)+' cristais</button></div></div>'
 }
-function socketAccess(x){
- if(x.magic.some(a=>a.effect===socket))return '<p>Ao trocar o socket, a joia volta à bolsa.</p>'
- const n=x.magic.length
- return '<div class="box"><b>◇ Abrir socket</b><p>Usa um dos quatro espaços mágicos. Custa 3 essências mágicas e 1 pedra de evolução. Um socket por peça.</p>'+
- (n===4?'<select id="replaceMagic">'+x.magic.map((a,j)=>'<option value="'+j+'">Substituir '+magicLine(x,a)+'</option>').join('')+'</select>':'')+
- '<button class="wide" '+(s.mats[36]<3||s.mats[37]<1?'disabled':'')+' onclick="drill('+(n===4?"+document.getElementById('replaceMagic').value":n)+')">Abrir socket</button></div>'
-}
-function drill(j){
+function rescueFromMagic(){
  const x=magicTarget
- if(page!=='Forja · Magia'||!x||!Number.isInteger(j)||j<0||j>=4||j>x.magic.length||s.mats[36]<3||s.mats[37]<1||x.magic.some(a=>a.effect===socket))return
- if(x.magic[j]&&!confirm('Substituir '+magicLine(x,x.magic[j])+' por um socket?'))return
- s.mats[36]-=3;s.mats[37]--;x.magic[j]={effect:socket,rank:1};s.hp=Math.min(s.hp,stats().hp);update()
+ if(page!=='Forja · Magia'||!bound(x))return
+ const id=x.magic.find(uniqueSocket).gem
+ if(!confirm('Destruir permanentemente '+itemName(x)+' '+itemBrief(x)+' para recuperar '+gemName(id)+'? Somente a joia voltará à bolsa.'))return
+ if(!rescueUnique(x))return
+ magicTarget=picked=null;stoneSlot=null
+ page=sourcePage;bagPage=sourceBag;dialog.scrollTop=0;update()
+ html('#evoStatus',s.logs[0])
+}
+function socketHint(x){
+ if(bound(x))return ''
+ if(x.magic.some(a=>a.effect===socket))return '<p>Ao trocar o socket, a joia volta à bolsa.</p>'
+ return x.i===0?'<p>Ao trocar um atributo da arma, você tem '+(socketChance*100).toLocaleString('pt-BR')+'% de chance de obter um socket. Limite de um por arma.</p>':''
 }
 let stoneSlot=null
 function openStones(j=null){
@@ -1428,6 +1452,7 @@ function openStones(j=null){
  page='Joalheria';dialog.scrollTop=0;render()
 }
 function socketUse(id){
+ if(id>=36&&!confirm('Encaixar '+gemName(id)+' em '+itemName(magicTarget)+' #'+magicTarget.id+'? Para retirar esta joia única, será necessário destruir o equipamento.'))return
  if(stoneSlot!==null&&setStone(magicTarget,stoneSlot,id)){
   stoneSlot=null;page='Forja · Magia';update()
  }
@@ -1439,7 +1464,7 @@ function stoneList(actions){
 function jewelView(){
  const selecting=stoneSlot!==null
  return (selecting?'<button class="wide" onclick="stoneSlot=null;page=\'Forja · Magia\';render()">‹ '+itemName(magicTarget)+'</button>':forgeLinks())+
- '<h3>'+(selecting?'Escolha uma joia para o socket':'Minhas joias')+'</h3><p>Uma joia comum tem 2% de chance por vitória. Garantida em até '+(80-s.dry)+' vitórias. Três iguais do mesmo nível formam uma superior. Retirar é grátis.</p>'+stoneList(true)+
+ '<h3>'+(selecting?'Escolha uma joia para o socket':'Minhas joias')+'</h3><p>Uma joia comum tem 2% de chance por vitória. Garantida em até '+(80-s.dry)+' vitórias. Três iguais do mesmo nível formam uma superior. A retirada de joias comuns é grátis. Resgatar uma única destrói o equipamento.</p>'+stoneList(true)+
  '<details class="help"><summary>Catálogo · 6 famílias e 50 únicas</summary><p>As únicas só caem no chefe da fase 100, com 0,1% de chance por vitória. Já vêm no nível máximo.</p>'+
  Array.from({length:86},(_,i)=>'<div class="ability">'+jewelIcon(i)+'<div><b>'+gemName(i)+'</b><br>'+bonusText(gemStats(i))+'</div></div>').join('')+'</details>'+(selecting?'':forgeBack())
 }
@@ -1462,19 +1487,21 @@ const recipes={
  10:{1:3,0:1},11:{1:2,2:1,0:1},12:{3:3,0:1},13:{12:1,20:1},14:{4:3,0:1},15:{5:3,0:1},16:{6:3,0:1},17:{7:3,0:1},18:{8:3,0:1},19:{9:3,0:1},
  20:{0:2,21:1},24:{3:2,22:1},25:{12:1,21:1},26:{12:2,21:1},27:{11:1,12:1},31:{10:1},32:{11:1},33:{12:1,30:2},34:{13:1,28:1},35:{13:1,29:1},39:{37:3,36:5,38:2}
 }
+const smeltLimit=req=>Math.min(...Object.entries(req).map(([i,n])=>Math.floor(s.mats[i]/n)))
 function smelt(id,all=false){
  const req=recipes[id]
  if(!req||!affordable(req))return
- const qty=all?Math.min(...Object.entries(req).map(([i,n])=>Math.floor(s.mats[i]/n))):1
+ const qty=all?smeltLimit(req):1
  for(const [i,n] of Object.entries(req))s.mats[i]-=qty*n
  s.mats[id]+=qty
  update()
+ html('#crafted','Produção concluída · '+qty+' × '+matNames[id])
 }
 function materialView(){
  const section=(start,end)=>'<div class="stock">'+matNames.slice(start,end).map((n,j)=>'<div class="'+(s.mats[start+j]?'':'absent')+'">'+matIcon(start+j)+'<b>'+s.mats[start+j]+'</b><small>'+n+'</small></div>').join('')+'</div>'
  return forgeLinks()+'<h3>Minérios e combustível</h3>'+section(0,10)+'<h3>Barras</h3>'+section(10,20)+'<h3>Componentes e ferramentas</h3>'+section(20,40)+'<h3>Joias disponíveis</h3>'+stoneList(false)+forgeBack()
 }
-let craftSlot=0,craftKind=0,barChoice=12,recipeChoice=12
+let craftSlot=0,craftKind=0,barChoice=12,workTab='smelt'
 function craftCost(){
  const n=1+Math.floor(tierIndex(s.level)/8)
  const req={[barChoice]:n,23:n}
@@ -1492,19 +1519,33 @@ function craft(){
  s.bag.push(x);log('Fabricado · '+itemBrief(x)+' · '+itemName(x));update();html('#crafted',s.logs[0])
 }
 const picker=(ids,sel,labels,action)=>'<select onchange="'+action+';render()">'+ids.map(i=>'<option value="'+i+'" '+(sel===i?'selected':'')+'>'+labels[i]+'</option>').join('')+'</select>'
+function smeltView(){
+ const available=Object.keys(recipes).filter(i=>affordable(recipes[i]))
+ if(!available.length)return '<div class="box"><h3>Sem receitas disponíveis</h3><p>Reúna materiais em batalhas e baús. As receitas aparecem aqui assim que você tiver todos os ingredientes.</p></div>'
+ return '<p>Receitas disponíveis · '+available.length+'</p>'+available.map(id=>{
+  const req=recipes[id],qty=smeltLimit(req)
+  const ingredients=Object.entries(req).map(([i,n])=>n+' × '+matNames[i]).join(' + ')
+  return '<div class="box smeltRow"><div class="ability">'+matIcon(id)+'<div><b class="gold">'+matNames[id]+'</b> · '+s.mats[id]+' na bolsa<br>'+ingredients+'</div></div><div class="forgePair"><button onclick="smelt('+id+')">Produzir 1</button>'+(qty>1?'<button onclick="smelt('+id+',true)">Produzir '+qty+' (máx.)</button>':'')+'</div></div>'
+ }).join('')
+}
 function craftView(){
+ const tabs=['Fundição','Equipamentos'].map((label,i)=>{
+  const tab=i?'gear':'smelt'
+  return '<button class="'+(workTab===tab?'primary':'')+'" aria-pressed="'+(workTab===tab)+'" onclick="workTab=\''+tab+'\';render();dialog.scrollTop=0">'+label+'</button>'
+ }).join('')
+ const head='<div class="forgePair">'+tabs+'</div><div id="crafted" class="gain" role="status"></div>'
+ const foot='<div class="forgePair"><button onclick="openPanel(\'Bolsa de materiais\')">Ver bolsa</button><button onclick="openPanel(\'Forja\')">Voltar à forja</button></div>'
+ if(workTab==='smelt')return head+smeltView()+foot
  const x={i:craftSlot,l:tier()},req=craftCost(),gold=100*(1+craftKind)*(1+tierIndex(s.level))
  const tools=[24,25,26,27].filter(i=>s.mats[i]).length
- const r=recipes[recipeChoice],can=affordable(r)
- return resources()+forgeLinks()+'<div id="crafted" class="gain"></div><h3>Fundição · '+tools+'/4 ferramentas</h3><div class="filters">'+matIcon(recipeChoice)+picker(Object.keys(recipes).map(Number),recipeChoice,matNames,'recipeChoice=+this.value')+' × '+s.mats[recipeChoice]+'</div><p>'+requirements(r)+'</p><div class="forgePair"><button '+(can?'':'disabled')+' onclick="smelt(recipeChoice)">Produzir 1</button><button '+(can?'':'disabled')+' onclick="smelt(recipeChoice,true)">Produzir máximo</button></div>'+
- '<h3>Fabricar equipamento</h3><div class="filters">'+picker(slots.map((_,i)=>i),craftSlot,slots,'craftSlot=+this.value')+picker([0,1,2],craftKind,kindName,'craftKind=+this.value')+picker(barGrade.map((_,i)=>10+i),barChoice,matNames,'barChoice=+this.value')+'</div><div class="ability">'+itemArt(x,54)+'<div>'+itemName(x)+' · Nv. '+x.l+'<br><b style="color:'+colors[barGrade[barChoice-10]]+'">'+grades[barGrade[barChoice-10]]+'</b> · '+kindName[craftKind]+'</div></div><p>'+requirements(req)+'</p><button class="wide primary" '+(!affordable(req)||s.gold<gold?'disabled':'')+' onclick="craft()">Fabricar · '+gold+' ouro</button><p>A barra determina o grau. Cada ferramenta diferente na bolsa reduz em 10% o ouro da ascensão. Recicle equipamentos para conseguir sucata.</p>'+forgeBack()
+ return head+resources()+'<div class="filters">' +picker(slots.map((_,i)=>i),craftSlot,slots,'craftSlot=+this.value')+picker([0,1,2],craftKind,kindName,'craftKind=+this.value')+picker(barGrade.map((_,i)=>10+i),barChoice,matNames,'barChoice=+this.value')+'</div><div class="ability">'+itemArt(x,54)+'<div>'+itemName(x)+' · Nv. '+x.l+'<br><b style="color:'+colors[barGrade[barChoice-10]]+'">'+grades[barGrade[barChoice-10]]+'</b> · '+kindName[craftKind]+'</div></div><p>'+requirements(req)+'</p><button class="wide primary" '+(!affordable(req)||s.gold<gold?'disabled':'')+' onclick="craft()">Fabricar · '+gold+' ouro</button><p>A barra determina o grau. Ferramentas · '+tools+'/4. Cada ferramenta diferente na bolsa reduz em 10% o ouro da ascensão. Recicle equipamentos para conseguir sucata.</p>'+foot
 }
 function ascendPlan(x){
  const step=tierIndex(x.l)+1
  if(step>=40)return null
  const level=tierLevel(step),n=1+Math.floor(step/8)
  const gold=Math.round(500*step*(1-.1*[24,25,26,27].filter(i=>s.mats[i]).length))
- const copies=s.bag.filter(y=>y!==x&&y.i===x.i&&y.l===level).sort((a,b)=>power(a)-power(b))
+ const copies=s.bag.filter(y=>y!==x&&!bound(y)&&y.i===x.i&&y.l===level).sort((a,b)=>power(a)-power(b))
  return {level,gold,gems:n*10,stones:n,copies,ready:copies.length>0&&s.level>=level&&s.gold>=gold&&s.gems>=n*10&&s.mats[37]>=n}
 }
 function ascendButton(x){
@@ -1646,7 +1687,7 @@ function magicView(){
  return resources()+'<div class="row">'+itemArt(x,62)+itemCard(x)+'</div><p>Cada peça guarda até quatro atributos diferentes. Trocar um atributo só aumenta o custo das próximas trocas naquele espaço.</p>'+
  x.magic.map((a,j)=>a.effect===socket?socketRow(x,j):'<div class="row"><div><b>'+magicLine(x,a)+'</b><p>'+ (traitNotes[a.effect]||effects[a.effect])+'</p></div><button onclick="changeMagic('+j+')" '+(s.gems<magicCost(x,j)?'disabled':'')+'>Trocar '+icon(7,18)+magicCost(x,j).toLocaleString('pt-BR')+'</button></div>').join('')+
  (n<4?'<button class="wide primary" onclick="changeMagic('+n+')" '+(s.gems<magicCost(x,n)?'disabled':'')+'>Adicionar atributo '+icon(7,21)+magicCost(x,n)+'</button>':'<p class="gold">Todos os espaços mágicos estão preenchidos.</p>')+
- socketAccess(x)+fastMagicButton(x)+'<button class="wide" onclick="leaveMagic()">Voltar</button>'
+ socketHint(x)+fastMagicButton(x)+'<button class="wide" onclick="leaveMagic()">Voltar</button>'
 }
 
 function itemAttrs(x){return ' data-item="'+x.id+'" aria-label="'+itemName(x)+' Nv. '+x.l+' · '+attributes(x)+'" '}
@@ -1824,7 +1865,7 @@ function closePanel(){
  if(page==='Configurações'&&settingsPath())history.replaceState(null,'',location.href.split('#')[0])
  dialog.close();page=''
 }
-function openPanel(p){stoneSlot=null;if(page!==p){dialog.scrollTop=0;picked=null;bagPage=0};page=p;render();if(!dialog.open)dialog.showModal()}
+function openPanel(p){if(p==='Oficina')workTab='smelt';stoneSlot=null;if(page!==p){dialog.scrollTop=0;picked=null;bagPage=0};page=p;render();if(!dialog.open)dialog.showModal()}
 function update(){draw();render()}
 function resources(){return '<div class="row">'+icon(6)+'<div>'+s.gold+' ouro</div>'+icon(7)+'<div>'+s.gems+' cristais</div></div>'}
 function ngButton(){return '<button class="primary wide" onclick="openPanel(\'New Game+\')">Iniciar New Game+ '+(cycle()+1)+' ›</button>'}
@@ -1847,6 +1888,7 @@ function scrapPreview(){
  const x=picked,{gold,gems}=salvageYield(x)
  return '<div class="box row">'+itemArt(x,54)+'<div><b>'+itemName(x)+' · Nv. '+x.l+' · '+kindName[x.kind]+'</b><p>#'+x.id+' · Poder '+power(x)+'</p></div></div>'+
  (power(x)>power(s.gear[compareIndex(x)])?'<p class="gold">Atenção! Esta peça é superior à equipada.</p>':'')+
+ (bound(x)?'<p class="loss">Esta peça será destruída e a joia única voltará à bolsa.</p>':'')+
  '<h3>Materiais recuperados</h3><div class="row">'+icon(6,32)+'<div>+'+gold+' ouro</div>'+icon(7,32)+'<div>+'+gems+' cristais</div></div>'+
  '<p>A desmontagem é permanente. A recompensa depende do nível e do grau desta peça.</p><button class="primary wide" onclick="confirmScrap()">Desmontar 1 × '+slots[x.i]+'</button><button class="wide" onclick="returnToBag()">Cancelar</button>'
 }
@@ -1875,7 +1917,7 @@ function startBatch(){
 }
 function filterBatch(){
  const limits=slots.map((_,i)=>Math.min(...gearTypes.flatMap((type,j)=>type===i?[s.gear[j]?.l||0]:[])))
- batch.filtered=batch.snapshot.filter(x=>(batch.includeForged||!(x.grade>=4))&&batch.kinds[x.kind]&&(batch.type<0||x.i===batch.type)&&
+ batch.filtered=batch.snapshot.filter(x=>!bound(x)&&(batch.includeForged||!(x.grade>=4))&&batch.kinds[x.kind]&&(batch.type<0||x.i===batch.type)&&
   (!batch.max||x.l<=Number(batch.max))&&(!batch.plain||!x.magic.length)&&(!batch.lower||x.l<limits[x.i]))
  batch.selected=new Set(batch.filtered)
  batch.offset=0;render()
