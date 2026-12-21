@@ -539,9 +539,9 @@ function magicRank(r=Math.random()){
  const n=r*155
  return n<85?1:n<135?2:n<146?3:n<153?4:5
 }
-const socketChance=0.0002
+const socketChance=0.02
 function roll(i,excluded=[],reroll=false){
- if(reroll&&i===0&&!excluded.includes(socket)&&Math.random()<socketChance)return {effect:socket,rank:1}
+ if(reroll&&!excluded.includes(socket)&&Math.random()<socketChance)return {effect:socket,rank:1}
  const pool=(i===5?[0,1,2,3,4,5,6,7,12,13,14,16]:[1,2,5,6,7,8,9,10,11,12,13,14,16]).filter(k=>!excluded.includes(k))
  return {effect:pool[Math.floor(Math.random()*pool.length)],rank:magicRank()}
 }
@@ -1279,7 +1279,7 @@ function rescueFromMagic(button){
 function socketHint(x){
  if(bound(x))return ''
  if(x.magic.some(a=>a.effect===socket))return '<p>Ao trocar o socket, a joia volta à bolsa.</p>'
- return x.i===0?'<p>Ao trocar um atributo da arma, você tem '+(socketChance*100).toLocaleString('pt-BR')+'% de chance de obter um socket. Limite de um por arma.</p>':''
+ return '<p>Cada troca de atributo tem '+(socketChance*100).toLocaleString('pt-BR')+'% de chance de gerar um socket. Limite de um por equipamento. Adicionar um atributo não gera socket.</p>'
 }
 let stoneSlot=null
 function openStones(j=null){
