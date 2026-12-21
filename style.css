@@ -429,3 +429,6 @@ dialog.defeat>.row{display:none}
 .fallen button{width:100%;min-height:44px;margin-top:8px;justify-content:center}
 .fallen button:first-of-type{background:linear-gradient(#ffd893,#df9d46);color:#27190c;border-color:#ffdc99}
 .fallen button:last-child{color:#f4cc93;background:transparent;border-color:#635039}
+.language{display:flex;align-items:center;justify-content:center;gap:12px;color:#e8cf9e;font-size:14px;margin:14px auto}
+.language select{background:#141d27;color:#fff2d5;border:1px solid #796342;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer}
+@media(max-height:650px){.language{margin:4px auto}}
