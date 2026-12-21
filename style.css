@@ -392,8 +392,6 @@ button .stone{height:30px;width:30px}
 #enemy.divine{width:48%;left:74%}
 #enemy.divine img{max-height:none;height:100%}
 #enemy.divine .label{bottom:90%}
-#defeat{position:absolute;z-index:9;top:27%;left:50%;transform:translateX(-50%);width:min(420px,94%);padding:20px;text-align:center;background:#190e16f5;border:1px solid #c67d65;border-radius:10px;color:#ffcfaa}
-#defeat button{padding:8px;margin:2px}
 .realmCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:12px;margin:12px 0}
 .realmCards article{border:1px solid #484656;background:linear-gradient(#222739,#11141d);border-radius:10px;padding:12px;text-align:center}
 .realmCards article.selected{border-color:#e0ba62}
@@ -404,3 +402,30 @@ button .stone{height:30px;width:30px}
 .realmLine img{height:40px;object-fit:contain}
 .lime{color:#B6FF00!important}
 #received:not(:empty){border-left:3px solid #f9cf69;padding:10px;max-height:130px;overflow:auto;color:#ffdfa0}
+
+#expedition:empty{display:none}
+#error:not(:empty){color:#ffc19f;padding:12px 0}
+@media(min-width:851px){nav button{padding:0 clamp(6px,1vw,16px);gap:6px}}
+@media(min-width:851px) and (max-width:1150px){
+ header .wrap{height:auto;flex-wrap:wrap;padding-top:8px;gap:6px}
+ #money{margin-left:auto}
+ nav{order:4;width:100%;justify-content:center;height:48px}
+}
+@media(max-width:650px){
+ nav button{position:relative;flex:1;flex-direction:column;min-width:0;padding:0 1px;font-size:clamp(10px,3vw,13px);gap:2px}
+ nav small:not(:empty){position:absolute;top:0;right:2px;font-size:10px;padding:1px 4px}
+}
+dialog.defeat{width:min(92vw,390px);padding:clamp(16px,4vw,28px);border:1px solid #96614b;background:radial-gradient(ellipse at top,#49242a,transparent 56%),#14151c;box-shadow:0 24px 90px #000b,inset 0 0 0 4px #110f1444}
+dialog.defeat>.row{display:none}
+.fallen{text-align:center;color:#e5d7ca}
+.battleMark svg{width:36px;height:36px;color:#ffb18c;margin:0 auto 10px}
+.fallen small:not(:empty){display:block;background:none;color:#efbc82;letter-spacing:2px;font-size:11px;font-weight:bold;text-transform:uppercase}
+.fallen h2{justify-content:center;font:700 34px Georgia;color:#fff0d2;margin:8px 0}
+.fallen p{margin:8px 0 18px;color:#d2c4bf;line-height:1.5}
+.xpLoss{background:#0d0e15aa;border:1px solid #543c39;padding:15px;border-radius:9px;font-size:13px}
+.xpLoss b{color:#ffa78d;font-size:17px}
+.xpLoss .bar{margin:10px 0;height:7px}
+.xpLoss .bar i{background:#e9af59}
+.fallen button{width:100%;min-height:44px;margin-top:8px;justify-content:center}
+.fallen button:first-of-type{background:linear-gradient(#ffd893,#df9d46);color:#27190c;border-color:#ffdc99}
+.fallen button:last-child{color:#f4cc93;background:transparent;border-color:#635039}

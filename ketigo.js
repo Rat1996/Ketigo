@@ -327,6 +327,7 @@ const lucky=(p,t)=>proc(p*(1+(t.luck||0)/100))
 function migrateRealm(){
  const old=!s.realm
  s.realm??=initRealm()
+ if([...s.gear,...s.bag].some(x=>x?.kind===3))s.realm.discovered=true
  if(old&&s.tuning?.drop===5)s.tuning.drop=2
  if(old&&s.cleared>=10)giftSlime()
  if(old&&s.cleared>=20)s.realm.met=true
@@ -394,13 +395,14 @@ function extraLoot(n,t,d,offline){
 }
 const ownsLegacy=part=>[...s.gear,...s.bag].some(x=>x?.kind===3&&x.i===legacyParts[part])
 function redeemLegacy(part){
- if(!legacyParts[part]||ownsLegacy(part)||s.realm.tokens<500)return false
+ if(!s.realm.discovered||!legacyParts[part]||ownsLegacy(part)||s.realm.tokens<500)return false
  s.realm.tokens-=500;return legacyPiece(part)
 }
 function legacyPiece(part){
  if(!legacyParts[part]||ownsLegacy(part))return null
  const x=createItem(legacyParts[part],tier(),[],3)
  x.grade=5
+ s.realm.discovered=true
  for(let i=0;i<4;i++){let a=roll(x.i,x.magic.map(b=>b.effect));a.rank=3+randomInt(3);x.magic.push(a)}
  s.bag.push(x);return x
 }
@@ -796,8 +798,7 @@ function hit(t=stats(),requested,manual=false,offline=false){
   if(s.hp<=0){
    const penalty=Math.min(s.xp,Math.ceil(need()*.05))
    death={name:mob.name,level:mob.level,penalty};s.xp-=penalty;r.losses++;r.lostXP+=penalty
-   dead=true;log('−'+penalty+' XP · '+'Derrota na fase '+s.stage+(s.repeat?' · Nova tentativa':' · Treinando na fase anterior'))
-   if(!s.repeat)s.stage=Math.max(1,s.stage-1)
+   dead=true;log('Derrota na fase '+s.stage+(penalty?' · −'+penalty+' XP':''))
    s.hp=t.hp;spawn()
   }
  }
@@ -885,7 +886,7 @@ function enterGame(){
  if(hasSave)catchUp(Date.now()-s.time)
  playing=true
  document.body?.classList.remove('atHome')
- draw();schedule();routeSettings()
+ draw();schedule();if(s.defeat)openPanel('Derrota');else routeSettings()
 }
 function chooseSave(){
  const input=$('#saveFile')
@@ -955,6 +956,7 @@ function validateBackup(raw){
   for(const k of Object.keys(initRealm()))if(typeof initRealm()[k]==='number'&&k!=='active')check(int(r[k]))
   if(r.shop)check(int(r.shop.until)&&array(r.shop.stock,6)&&r.shop.stock.every(a=>int(a.i,0,12)&&int(a.pet,0,7)&&int(a.left,0,5)&&int(a.qty,5,15)))
  }
+ if(v.defeat)check(int(v.defeat.penalty))
  const enemy=v.mob
  check(int(enemy.id,1,50)&&int(enemy.max,1)&&int(enemy.hp,1,enemy.max)&&int(enemy.atk,1)&&typeof enemy.name==='string')
  check(int(enemy.poison??0,0,3)&&typeof (enemy.frozen??false)==='boolean')
@@ -970,7 +972,7 @@ async function importSave(input){
   openPanel('Importar progresso')
  }catch{
   pendingSave=null
-  alert('Arquivo inválido ou incompatível. Use um JSON exportado pelo Ketigo. Seu progresso foi mantido.')
+  reportError('Arquivo inválido ou incompatível. Use um JSON exportado pelo Ketigo. Seu progresso foi mantido.')
  }
 }
 function importView(){
@@ -987,12 +989,12 @@ function acceptSave(){
   if(!storageOK)throw Error()
  }catch{
   key=old.key;s=old.s;syncClass();mob=old.mob;turn=old.turn;pendingSave=null;closePanel()
-  alert('Não foi possível gravar a partida. Confira o armazenamento disponível. A partida anterior foi mantida.')
+  reportError('Não foi possível gravar a partida. Confira o armazenamento disponível. A partida anterior foi mantida.')
   return
  }
  dirty=true;hasSave=true;pendingSave=null;batch=null;choice=0;ringSlot=5
  closePanel()
- if(playing){draw();schedule()}else enterGame()
+ if(playing){draw();schedule();if(s.defeat)openPanel('Derrota')}else enterGame()
  toast('Progresso importado')
 }
 
@@ -1031,13 +1033,13 @@ function resume(id){
 }
 function home(){
  save()
- if(!storageOK)return alert('Sem espaço. Exporte o progresso antes de sair.')
+ if(!storageOK)return reportError('Sem espaço. Exporte o progresso antes de sair.')
  clearInterval(timer);timer=null;playing=false;closePanel();document.body.classList.add('atHome');showHome()
 }
 let chosen=0
 function createHero(nick){
  nick=nick.trim()
- if(!validNick(nick))return alert('Use de 3 a 16 letras, números, traços ou sublinhados.')
+ if(!validNick(nick))return reportError('Use de 3 a 16 letras, números, traços ou sublinhados.')
  key=newKey();hasSave=false
  loadHero(fresh(nick,chosen));s.hp=stats().hp
  closePanel();enterGame()
@@ -1060,7 +1062,7 @@ function renderSkills(){
  html('#skills','<button onclick="openPanel(\'Magias\')">Magias<br>'+s.mana+'/100</button>'+costs.map((cost,k)=>'<button title="'+classOf().skills[2+k]+' · '+classOf().notes[k+2]+'" onclick="manualAttack('+k+')" '+(readySkill(k)?'':'disabled')+'>'+skillIcon(s.job,k+2)+(s.cool[k]?'↻ '+s.cool[k]:cost)+'</button>').join('')+'<button onclick="s.autoCast=!s.autoCast;draw()">Auto<br>'+(s.autoCast?'Sim':'Não')+'</button>')
 }
 const extraPages={
- Pets:petsPage,Tesouros:boxesPage,Mercador:merchantPage,Legado:legacyPage,
+ Derrota:()=>defeatPage(),Pets:()=>petsPage(),Tesouros:()=>boxesPage(),Mercador:()=>merchantPage(),Legado:()=>legacyPage(),
  'Bolsa de materiais':()=>materialView(),
  'Oficina':()=>craftView(),
  'Joalheria':()=>jewelView(),
@@ -1109,13 +1111,13 @@ if(typeof location!=='undefined'&&location.protocol==='https:'){
 }
 
 function saveList(){
- return profiles().map(v=>`<div class="saveRow"><button class="ability" onclick="resume('${v.id}')"><img height="54" src="${portrait(v)}">${summary(v)} ›</button><button class="scrap" onclick="deleteHero('${v.id}')">Excluir</button></div>`).join('')
+ return profiles().map(v=>`<div class="saveRow"><button class="ability" onclick="resume('${v.id}')"><img height="54" src="${portrait(v)}">${summary(v)} ›</button><button class="scrap" onclick="deleteHero('${v.id}',this)">Excluir</button></div>`).join('')
 }
-function deleteHero(id){
+function deleteHero(id,button){
  if(playing||page!=='Continuar')return
  const v=profiles().find(p=>p.id===id)
- if(!v||!confirm('Excluir permanentemente '+summary(v)+' deste navegador? O inventário e todo o progresso local desse personagem serão apagados.'))return
- try{localStorage.removeItem(id)}catch{return alert('Não foi possível excluir o personagem.')}
+ if(!v||!armed(button,'Excluir personagem e progresso? Clique para confirmar'))return
+ try{localStorage.removeItem(id)}catch{return reportError('Não foi possível excluir o personagem.')}
  showHome()
  if(profiles().length)render()
  else closePanel()
@@ -1246,8 +1248,7 @@ function leaveInheritance(){
 }
 function confirmInheritance(){
  if(page!=='Forja · Herdar'||!ancestor)return
- const message='Consumir '+itemName(ancestor)+' '+itemBrief(ancestor)+' e substituir o grau, a categoria e as magias de '+itemName(heir)+' #'+heir.id+'?'+(s.gear.includes(ancestor)?' A nova peça será equipada.':'')+' Esta ação é permanente.'
- if(confirm(message)&&inherit(heir,ancestor))leaveInheritance()
+ if(inherit(heir,ancestor))leaveInheritance()
 }
 function inheritView(){
  if(bound(heir))return '<p>Esta peça tem uma joia única vinculada. A herança está bloqueada para proteger a joia.</p><button class="wide" onclick="leaveInheritance()">Voltar</button>'
@@ -1263,14 +1264,13 @@ function inheritView(){
 
 function socketRow(x,j){
  const id=x.magic[j].gem
- if(uniqueSocket(x.magic[j]))return '<div class="box"><div class="ability">'+jewelIcon(id)+'<b class="gold">'+magicLine(x,x.magic[j])+'</b></div><p>Para recuperar a joia, você precisa destruir este equipamento. A joia volta à bolsa e a peça é perdida para sempre.</p><button class="wide scrap" onclick="rescueFromMagic()">Destruir equipamento e resgatar joia</button></div>'
+ if(uniqueSocket(x.magic[j]))return '<div class="box"><div class="ability">'+jewelIcon(id)+'<b class="gold">'+magicLine(x,x.magic[j])+'</b></div><p>Para recuperar a joia, você precisa destruir este equipamento. A joia volta à bolsa e a peça é perdida para sempre.</p><button class="wide scrap" onclick="rescueFromMagic(this)">Destruir equipamento e resgatar joia</button></div>'
  return '<div class="box"><div class="ability">'+(id==null?'◇':jewelIcon(id))+'<b>'+magicLine(x,x.magic[j])+'</b></div><div class="forgePair"><button onclick="openStones('+j+')">Escolher joia</button>'+(id!=null?'<button onclick="setStone(magicTarget,'+j+',null);update()">Retirar</button>':'')+'<button onclick="changeMagic('+j+')" '+(s.gems<magicCost(x,j)?'disabled':'')+'>Trocar socket · '+magicCost(x,j)+' cristais</button></div></div>'
 }
-function rescueFromMagic(){
+function rescueFromMagic(button){
  const x=magicTarget
  if(page!=='Forja · Magia'||!bound(x))return
- const id=x.magic.find(uniqueSocket).gem
- if(!confirm('Destruir permanentemente '+itemName(x)+' '+itemBrief(x)+' para recuperar '+gemName(id)+'? Somente a joia voltará à bolsa.'))return
+ if(!armed(button,'Confirmar destruição e resgatar joia'))return
  if(!rescueUnique(x))return
  magicTarget=picked=null;stoneSlot=null
  page=sourcePage;bagPage=sourceBag;dialog.scrollTop=0;update()
@@ -1286,15 +1286,15 @@ function openStones(j=null){
  stoneSlot=j
  page='Joalheria';dialog.scrollTop=0;render()
 }
-function socketUse(id){
- if(id>=36&&!confirm('Encaixar '+gemName(id)+' em '+itemName(magicTarget)+' #'+magicTarget.id+'? Para retirar esta joia única, será necessário destruir o equipamento.'))return
+function socketUse(id,button){
+ if(id>=36&&!armed(button,'Vincular joia? A retirada destruirá a peça'))return
  if(stoneSlot!==null&&setStone(magicTarget,stoneSlot,id)){
   stoneSlot=null;page='Forja · Magia';update()
  }
 }
 function stoneList(actions){
  return s.jewels.map((n,i)=>n?'<div class="box"><div class="ability">'+jewelIcon(i)+'<div><b class="'+(i>=36?'gold':'gain')+'">'+gemName(i)+' × '+n+'</b><br>'+bonusText(gemStats(i))+'</div></div>'+
- (actions?'<div class="forgePair">'+(stoneSlot!==null?'<button class="primary" onclick="socketUse('+i+')">Encaixar</button>':'')+(i<36&&i%6<5?'<button '+(n<3?'disabled':'')+' onclick="fuse('+i+');update()">Fundir 3 → Nv. '+(i%6+2)+'</button>'+(n>=6?'<button onclick="fuse('+i+',true);update()">Fundir máximo</button>':''):'<span class="gold">Nível máximo</span>')+'</div>':'')+'</div>':'').join('')||'<p>Nenhuma joia solta. Derrote monstros para encontrar a primeira.</p>'
+ (actions?'<div class="forgePair">'+(stoneSlot!==null?'<button class="primary" onclick="socketUse('+i+',this)">Encaixar</button>':'')+(i<36&&i%6<5?'<button '+(n<3?'disabled':'')+' onclick="fuse('+i+');update()">Fundir 3 → Nv. '+(i%6+2)+'</button>'+(n>=6?'<button onclick="fuse('+i+',true);update()">Fundir máximo</button>':''):'<span class="gold">Nível máximo</span>')+'</div>':'')+'</div>':'').join('')||'<p>Nenhuma joia solta. Derrote monstros para encontrar a primeira.</p>'
 }
 function jewelView(){
  const selecting=stoneSlot!==null
@@ -1392,7 +1392,7 @@ function ascendButton(x){
 }
 function ascend(x,id){
  const p=ascendPlan(x),y=p?.copies.find(a=>a.id===id)
- if(!p?.ready||!y||!s.gear.includes(x)||!confirm('Consumir '+itemBrief(y)+' e os materiais para ascender '+itemName(x)+'?'))return false
+ if(!p?.ready||!y||!s.gear.includes(x))return false
  recover(y);s.bag.splice(s.bag.indexOf(y),1);s.gold-=p.gold;s.gems-=p.gems;s.mats[37]-=p.stones;x.l=p.level
  s.hp=Math.min(s.hp,stats().hp);log('Ascensão · '+itemName(x));update();return true
 }
@@ -1423,7 +1423,7 @@ function claimBoxes(i,n){
  if(msg){chestLog(msg.slice(0,480));realmAction(msg)}
 }
 function boxesPage(){
- return '<div class="row"><b>'+s.realm.tokens+' fragmentos de Legado</b>'+realmButton('Conjunto Legado',"openPanel('Legado')")+'</div>'+openedText()+'<div class="realmCards">'+boxNames.map((name,i)=>{
+ return (s.realm.discovered?'<div class="row"><b>'+s.realm.tokens+' fragmentos de Legado</b>'+realmButton('Conjunto Legado',"openPanel('Legado')")+'</div>':'')+openedText()+'<div class="realmCards">'+boxNames.map((name,i)=>{
   if(i>=4&&i<=8&&i!==classBox())return ''
   const n=s.realm.boxes[i],a=boxOdds[i]
   return '<article><div class="row">'+tile('box'+i,96)+'<div><b>Baú '+name+' × '+n+'</b><p>Raro '+a[0]+'% · Exclusivo '+a[1]+'%</p></div></div><div class="realmLine">'+[1,10,n].map((v,j)=>realmButton(['Abrir','×10','Todos'][j],'claimBoxes('+i+','+v+')',!n||n<v)).join('')+'</div></article>'
@@ -1434,6 +1434,7 @@ function legacyInfo(){
  return '<h3 class="lime">'+a[0]+' · '+n+'/4</h3>'+bonusLines(a.slice(1,4).concat([{}]),n).replace('4/4 · ','4/4 · '+a[4]+' — '+a[5])
 }
 function legacyPage(){
+ if(!s.realm.discovered)return ''
  return legacyInfo()+'<p>Baú de '+classOf().name+' · 0,05% por baú e um fragmento garantido. Só uma cópia de cada peça. Repetições rendem mais 150 fragmentos.</p><b>'+s.realm.tokens+' fragmentos</b>'+legacyParts.map((id,i)=>'<div class="row box">'+tile('legacy'+s.job+i)+'<b class="lime">'+slots[id]+' · '+legacySets[s.job][0]+'</b>'+realmButton(ownsLegacy(i)?'Obtido':'Resgatar · 500','redeemLegacy('+i+');realmAction()',ownsLegacy(i)||s.realm.tokens<500)+'</div>').join('')
 }
 function traderTime(){
@@ -1453,7 +1454,8 @@ function merchantPage(){
 }
 function drawRealm(){
  const r=s.realm,p=r.pets[r.active],clock=traderTime()
- html('#expedition',realmButton(p?petData[r.active][0]+' · '+petLevel(p):'Pets',"openPanel('Pets')")+realmButton('Tesouros · '+r.boxes.reduce((a,b)=>a+b,0),"openPanel('Tesouros')")+realmButton('Legado',"openPanel('Legado')")+(clock?realmButton('Mercador · '+clock,"openPanel('Mercador')"):''))
+ html('#boxCount',String(r.boxes.reduce((a,b)=>a+b,0)||''))
+ html('#expedition',clock?realmButton('Mercador · '+clock,"openPanel('Mercador')"):'')
  html('#familiar',p?tile('pet'+r.active+p.form,100):'')
  if(page==='Mercador'&&dialog.open){if(clock&&$('#departure'))html('#departure',clock);else render()}
 }
@@ -1463,16 +1465,24 @@ function purify(i){
   s.realm.clean--;magicTarget.rerolls[i]=0;update()
  }
 }
-let defeatTimer
-function showDeath(text){
- const el=$('#defeat')
- el.hidden=false
- el.innerHTML='<b>Derrota</b><p>'+text+'</p>'+realmButton('Continuar',"this.parentElement.hidden=true")+realmButton('Repetir fase',"s.repeat=true;this.parentElement.hidden=true;draw()")+realmButton('Ver mapa',"this.parentElement.hidden=true;openPanel('Mapa')")
- clearTimeout(defeatTimer);defeatTimer=setTimeout(()=>el.hidden=true,6500)
+
+function defeatPage(){
+ const d=s.defeat
+ return '<div class="fallen"><div class="battleMark">'+svg('battle')+'</div><small>FASE '+s.stage+' · '+lands[region()]+'</small><h2>Derrota</h2>'+
+ '<p>'+mob.name+' · Nv. '+mob.level+'</p><div class="xpLoss"><b>'+(d.penalty?'−'+moneyText(d.penalty)+' XP':'Nenhuma XP perdida')+'</b>'+bar(s.xp,need())+moneyText(s.xp)+' / '+moneyText(need())+' XP</div>'+
+ '<p>Combate pausado. Você voltará com a vida cheia.</p>'+
+ realmButton('Tentar novamente · Fase '+s.stage,'go('+s.stage+',s.repeat)')+
+ (s.stage>1?realmButton('Treinar na fase '+(s.stage-1),'go('+(s.stage-1)+',true)'):'')+
+ realmButton('Escolher no mapa',"openPanel('Mapa')")+'</div>'
+}
+function pauseOnDeath(death){
+ s.defeat={penalty:death.penalty}
+ clearInterval(timer);timer=null
+ if(playing)openPanel('Derrota')
 }
 
 const $=q=>document.querySelector(q),html=(q,t)=>{if($(q).innerHTML!==t)$(q).innerHTML=t}
-const paths={battle:'M3 3l4 1 13 14-2 2L4 7z M14 20l6-6M16 8l4-4-1 4-3 3M9 14l-6 6M4 14l6 6',bag:'M8 6V4q4-4 8 0v2M5 21q-2 0-2-2V11Q3 5 9 5h6q6 0 6 6v8q0 2-2 2zM7 21v-7h10v7M10 9h4',forge:'M3 20L14 9l2 2L5 22z M9 6l5-4 8 8-4 5z',settings:'M10 2h4l1 3 3 1 3 0 1 4-2 2 2 3-2 4-4-1-2 4h-4l-2-4-4 1-2-4 2-3-2-2 1-4h4l2-1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',map:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17M15 5v17',scroll:'M6 18V5q0-3 3-3h10q3 0 3 5h-5M19 2q-3 0-3 4v12q0 4-3 4H5q-3 0-3-4h10q0 4 2 4M9 8h4M9 12h4',shield:'M3 4l9-2 9 2v7q0 6-9 11-9-5-9-11z',crit:'M13 2L4 14h7l-1 8 10-13h-8z',fire:'M12 2q0 6-5 9l-1-4Q-3 23 12 22 27 21 12 2z',speed:'M3 5l8 7-8 7M13 5l8 7-8 7'}
+const paths={paw:'M5 15Q12 4 19 15Q23 23 12 20Q1 23 5 15Z M4 7a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M20 7a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M9 2a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M15 2a2 2 0 1 0 0 4a2 2 0 1 0 0-4',chest:'M2 20V9Q2 4 7 4H17Q22 4 22 9V20Z M2 11H10M14 11H22M10 10H14V14H10Z M6 5V20M18 5V20',battle:'M3 3l4 1 13 14-2 2L4 7z M14 20l6-6M16 8l4-4-1 4-3 3M9 14l-6 6M4 14l6 6',bag:'M8 6V4q4-4 8 0v2M5 21q-2 0-2-2V11Q3 5 9 5h6q6 0 6 6v8q0 2-2 2zM7 21v-7h10v7M10 9h4',forge:'M3 20L14 9l2 2L5 22z M9 6l5-4 8 8-4 5z',settings:'M10 2h4l1 3 3 1 3 0 1 4-2 2 2 3-2 4-4-1-2 4h-4l-2-4-4 1-2-4 2-3-2-2 1-4h4l2-1z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',map:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17M15 5v17',scroll:'M6 18V5q0-3 3-3h10q3 0 3 5h-5M19 2q-3 0-3 4v12q0 4-3 4H5q-3 0-3-4h10q0 4 2 4M9 8h4M9 12h4',shield:'M3 4l9-2 9 2v7q0 6-9 11-9-5-9-11z',crit:'M13 2L4 14h7l-1 8 10-13h-8z',fire:'M12 2q0 6-5 9l-1-4Q-3 23 12 22 27 21 12 2z',speed:'M3 5l8 7-8 7M13 5l8 7-8 7'}
 const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[k]+'"/></svg>'
 const icon=(n,z=26)=>'<i class="icon" style="--size:'+z+'px;background-position:'+n%4*100/3+'% '+Math.floor(n/4)*50+'%"></i>'
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=svg(el.dataset.icon))
@@ -1505,14 +1515,30 @@ function save(){
 }
 spawn()
 
+function armed(button,label){
+ if(!button)return false
+ if(button.armedUntil>Date.now())return true
+ const old=button.textContent
+ button.textContent=label
+ button.armedUntil=Date.now()+5000
+ setTimeout(()=>{button.textContent=old;button.armedUntil=0},5000)
+ return false
+}
+function reportError(message){
+ if(dialog.open)$('#error').textContent=message
+ else if(playing)toast(message)
+ else $('#journey').textContent=message
+}
 function catchUp(ms){
- if(!s.auto||ms<3000)return
+ if(s.defeat||!s.auto||ms<3000)return
  let before=s.kills,g=s.gold,initial=s.level,bagSize=s.bag.length,stones=s.jewels.reduce((a,b)=>a+b,0)
  const strikes=Math.floor(Math.min(ms,28800000)*s.speed*(100+stats().haste)/160000)
- const r=s.realm,deaths=r.losses,lost=r.lostXP
- for(let i=0;i<strikes;i++)hit(stats(),undefined,false,true)
+ const r=s.realm
+ for(let i=0;i<strikes;i++){
+  const a=hit(stats(),undefined,false,true)
+  if(a.death){pauseOnDeath(a.death);break}
+ }
  if(r.shop?.until===0){r.shop.until=Date.now()+900000;r.nextShop=Date.now()+3600000}
- if(r.losses>deaths)showDeath('Offline · '+(r.losses-deaths)+' derrotas · −'+(r.lostXP-lost)+' XP')
  if(s.kills>before)log('Progresso offline · '+(s.kills-before)+' vitórias · +'+(s.level-initial)+' níveis · +'+(s.gold-g)+' ouro · '+(s.bag.length-bagSize)+' equipamentos · '+(s.jewels.reduce((a,b)=>a+b,0)-stones)+' joias')
 }
 
@@ -1782,9 +1808,10 @@ function animateSpell(id,manual){
  fx.animate(spellFrames,duration).onfinish=()=>fx.remove()
 }
 function fight(k,manual=false){
+ if(s.defeat)return
  if(k!==undefined&&!readySkill(k))return
  let a=hit(stats(),k,manual)
- if(a.death)showDeath(a.death.name+' • Nv. '+a.death.level+' · −'+a.death.penalty+' XP<br>'+s.xp+' / '+need()+' XP · Fase '+s.stage)
+ if(a.death){pauseOnDeath(a.death);draw();return}
  animateSpell(a.cast,manual)
  if(a.dmg)$('#player img').animate([{translate:'0'},{translate:'22%'},{translate:'0'}],manual?160:Math.min(280,attackDelay*.86))
  if(a.loss)$('#enemy img').animate([{translate:'0'},{translate:'-20%'},{translate:'0'}],{duration:250,delay:180})
@@ -1795,7 +1822,6 @@ function fight(k,manual=false){
  }
  if(a.events.length&&!a.chest&&!a.dead)toast(a.events.join(" · "))
  if(a.chest)toast(a.chest===100?'Mega baú · Relíquia'+' · New Game+ disponível':s.logs.find(l=>l.startsWith('Baú')))
- else if(a.dead)toast(s.repeat?'Derrota · Repetindo a mesma fase':'Derrota · Recupere forças e aprimore seu equipamento')
  draw()
  if(dialog.open&&a.win&&page!=='Configurações'&&page!==bulkPage)render()
 }
@@ -1803,21 +1829,37 @@ function toggleRepeat(){s.repeat=!s.repeat;draw()}
 function toggleAuto(){s.auto=!s.auto;draw();schedule()}
 function speedUp(){s.speed=s.speed===1?2:s.speed===2?4:1;draw();schedule()}
 function schedule(){
- clearInterval(timer)
- attackDelay=strikeInterval(stats())/s.speed
+ clearInterval(timer);timer=null
  last=Date.now()
+ if(s.defeat)return
+ attackDelay=strikeInterval(stats())/s.speed
  timer=setInterval(()=>{
   if(document.hidden)return
   last=Date.now()
   if(s.auto)fight()
  },attackDelay)
 }
-function go(n){if(n>s.cleared+1||n>100)return;s.stage=n;s.repeat=false;spawn();draw();closePanel()}
-function closePanel(){
- if(page==='Configurações'&&settingsPath())history.replaceState(null,'',location.href.split('#')[0])
- dialog.close();page=''
+function go(n,repeat=false){
+ if(!Number.isInteger(n)||n<1||n>s.cleared+1||n>100)return
+ const paused=!!s.defeat
+ delete s.defeat
+ s.stage=n;s.repeat=repeat;spawn();closePanel();draw()
+ if(paused)schedule()
 }
-function openPanel(p){if(p==='Oficina')workTab='smelt';stoneSlot=null;if(page!==p){dialog.scrollTop=0;picked=null;bagPage=0};page=p;render();if(!dialog.open)dialog.showModal()}
+function closePanel(){
+ if(playing&&s.defeat)return openPanel('Derrota')
+ if(page==='Configurações'&&settingsPath())history.replaceState(null,'',location.href.split('#')[0])
+ dialog.close();page='';markTab()
+}
+function markTab(){
+ const tabs=['Batalha','Inventário','Forja','Pets','Tesouros']
+ const current=page==='Legado'?'Tesouros':page.split(' · ')[0]
+ document.querySelectorAll('nav button').forEach((button,i)=>button.classList.toggle('active',tabs[i]===current||(!tabs.includes(current)&&i===0)))
+}
+function openPanel(p){
+ if(p==='Legado'&&!s.realm.discovered)return
+ if(playing&&s.defeat&&p!=='Mapa')p='Derrota'
+ if(p==='Oficina')workTab='smelt';stoneSlot=null;if(page!==p){dialog.scrollTop=0;picked=null;bagPage=0};page=p;render();if(!dialog.open)dialog.showModal()}
 function update(){draw();render()}
 function resources(){return '<div class="row">'+icon(6)+'<div>'+s.gold+' ouro</div>'+icon(7)+'<div>'+s.gems+' cristais</div></div>'}
 function ngButton(){return '<button class="primary wide" onclick="openPanel(\'New Game+\')">Iniciar New Game+ '+(cycle()+1)+' ›</button>'}
@@ -1826,9 +1868,9 @@ function beginCycle(){
  closePanel();draw();schedule();toast('New Game+ '+cycle()+' · Fase 1')
 }
 let bagPage=0,picked=null
-function previewScrap(){
+function previewScrap(button){
  if(!s.bag.includes(picked))return
- if(picked.kind===3){if(bound(picked))return;if(confirm('Converter esta peça Legado em 150 fragmentos?')){recover(picked);s.bag.splice(s.bag.indexOf(picked),1);s.realm.tokens+=150;picked=null;update()}return}
+ if(picked.kind===3){if(bound(picked))return;if(armed(button,'Confirmar conversão em 150 fragmentos')){recover(picked);s.bag.splice(s.bag.indexOf(picked),1);s.realm.tokens+=150;picked=null;update()}return}
  page='Desmontar';render()
 }
 function returnToBag(){page='Inventário';render()}
@@ -1932,7 +1974,7 @@ function inventory(){
   const x=picked,worn=s.gear.includes(x),diff=power(x)-power(s.gear[compareIndex(x)])
   detail='<div>'+itemCard(x)+(worn?'':'<span>Poder vs. atual · '+(diff>0?'+':'')+diff+'</span>')+'</div>'
   if(x.i===5&&!worn)detail+='<div class="ringChoice">Usar no '+[5,6].map(i=>'<button class="'+(ringSlot===i?'primary':'')+'" onclick="ringSlot='+i+';render()">Anel '+(i-4)+'</button>').join('')+'</div>'
-  detail+=worn?'<button onclick="removeEquipment('+s.gear.indexOf(x)+')">Desequipar</button><button onclick="choice='+s.gear.indexOf(x)+';openPanel(\'Forja\')">Refinar</button>':'<button onclick="wearSelected()" '+(x.l>s.level?'disabled':'')+'>'+(x.l>s.level?'Requer Nv. '+x.l:'Equipar')+'</button><button class="scrap" onclick="previewScrap()">'+(x.kind===3?'Converter · 150 fragmentos':'Desmontar')+'</button>'
+  detail+=worn?'<button onclick="removeEquipment('+s.gear.indexOf(x)+')">Desequipar</button><button onclick="choice='+s.gear.indexOf(x)+';openPanel(\'Forja\')">Refinar</button>':'<button onclick="wearSelected()" '+(x.l>s.level?'disabled':'')+'>'+(x.l>s.level?'Requer Nv. '+x.l:'Equipar')+'</button><button class="scrap" onclick="previewScrap(this)">'+(x.kind===3?'Converter · 150 fragmentos':'Desmontar')+'</button>'
   detail+='<button onclick="openEvolution(picked)">Evoluir</button><button onclick="openMagic(picked)">Magia</button><button onclick="openInheritance(picked)">Herdar</button>'
  }
  return '<div class="inventory"><div class="doll">'+side([1,0,4,6])+'<div class="model"><img src="'+portrait(s)+'" alt=""><b>'+s.nick+' · Nv. '+s.level+'</b></div>'+side([2,3,5,7])+'</div>'+
@@ -1948,6 +1990,9 @@ function render(){
  const donorScroll=$('.donors')?.scrollTop||0
  const hoverId=bubble?.item
  removeTip()
+ markTab()
+ $('#error').textContent=''
+ dialog.className=page==='Derrota'?'defeat':''
  html('#heading',page)
  let t=''
  if(extraPages[page]){t=extraPages[page]()}else if(page==='Importar progresso'){t=importView()}else if(page===bulkPage){t=batchView()}else if(page==='Catálogo'){t=catalogView()}else if(page==='Forja · Magia'){t=magicView()}else if(page==='Forja · Evolução'){t=evolutionView()}else if(page==='Inventário'){
@@ -1973,7 +2018,7 @@ function render(){
  }).join('')
  }
  }else if(page==='Mapa'){
- t=(s.cleared===100?ngButton():'')+'<p>'+(cycle()?'New Game+ '+cycle()+' · ':'')+s.cleared+' / 100 concluídas · Baú a cada 5 fases e mega baú ao concluir a fase 100. Recompensas de baú são recebidas uma vez por campanha.</p>'+lands.map((l,r)=>'<h3>'+l+' · Nv. '+monsterLevel(r*10+1)+'–'+monsterLevel(r*10+10)+'</h3><div class="row" style="margin-top:30px;gap:2px">'+Array.from({length:10},(_,i)=>node(r*10+1+i)).join('')+'</div>').join('')
+ t=(s.defeat?'<p class="gold">Combate pausado. Escolha uma fase para voltar à batalha.</p>':s.cleared===100?ngButton():'')+'<p>'+(cycle()?'New Game+ '+cycle()+' · ':'')+s.cleared+' / 100 concluídas · Baú a cada 5 fases e mega baú ao concluir a fase 100. Recompensas de baú são recebidas uma vez por campanha.</p>'+lands.map((l,r)=>'<h3>'+l+' · Nv. '+monsterLevel(r*10+1)+'–'+monsterLevel(r*10+10)+'</h3><div class="row" style="margin-top:30px;gap:2px">'+Array.from({length:10},(_,i)=>node(r*10+1+i)).join('')+'</div>').join('')
  }else if(page==='Registro'){
  const entries=arr=>arr.map(l=>'<p class="box">'+l+'</p>').join('')
  t='<h3>Baús recebidos</h3>'+(entries(s.chests||[])||'O primeiro baú chega na fase 5.')+'<h3>Últimos eventos</h3>'+entries(s.logs)
@@ -2017,7 +2062,7 @@ function settingsView(){
   const btn=dir=>'<button id="'+(dir<0?'less':'more')+'-'+k+'" aria-label="'+(dir<0?'Diminuir':'Aumentar')+' '+label+'" '+(v===(dir<0?min:max)?'disabled':'')+' onclick="adjust(this.dataset.key,tuning(this.dataset.key)+'+(dir*step)+')" data-key="'+k+'">'+(dir<0?'−':'+')+'</button>'
   return '<div class="setting"><label for="range-'+k+'">'+label+'<span>'+hint+'</span></label><div class="adjust">'+btn(-1)+'<input type="range" id="range-'+k+'" data-key="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'" oninput="adjust(this.dataset.key,this.value)">'+btn(1)+'<output id="value-'+k+'">'+tuningText(k)+'</output></div></div>'
  }).join('')
- return '<div class="version">Ketigo · v'+VERSION+'</div><div class="saveActions"><button onclick="exportSave()">Exportar progresso</button><button onclick="chooseSave()">Importar progresso</button></div><h3>Ajustes de jogo</h3><div class="tuning">'+rows+'</div><p>As mudanças valem na hora e durante o progresso offline. Os bônus garantidos de baús permanecem. A desmontagem mantém os valores originais.</p><button class="wide" onclick="resetTuning()">Restaurar ajustes padrão</button><button class="wide" onclick="toggleAuto();render()">Combate automático · '+(s.auto?'Ligado':'Desligado')+'</button><details class="help"><summary>Progresso e recompensas</summary><p>'+(storageOK?'Salvamento automático neste navegador.':'Falha ao salvar neste navegador.')+' O combate automático continua por até 8 horas offline. A vida é mantida entre fases. Após uma derrota, você recupera a vida e volta uma fase, exceto se estiver repetindo a fase atual.</p><p>Dos equipamentos recebidos, 76,8% vêm sem magia, 10% com uma, 8% com duas, 5% com três e 0,2% com quatro. Os níveis I a V usam pesos de 85, 50, 11, 7 e 2. Chance padrão de equipamento sem Sorte · 2% em fases comuns, 5% em finais 5, 8% nas dezenas e 12% na fase 100. A morte custa 5% da XP necessária, limitada ao saldo atual.</p><p>'+s.kills+' monstros derrotados · '+s.cleared+' fases concluídas.</p></details><button class="wide" onclick="ranking()">Rank Global</button><button class="wide" onclick="home()">Salvar e voltar ao início</button>'
+ return '<div class="version">Ketigo · v'+VERSION+'</div><div class="saveActions"><button onclick="exportSave()">Exportar progresso</button><button onclick="chooseSave()">Importar progresso</button></div><h3>Ajustes de jogo</h3><div class="tuning">'+rows+'</div><p>As mudanças valem na hora e durante o progresso offline. Os bônus garantidos de baús permanecem. A desmontagem mantém os valores originais.</p><button class="wide" onclick="resetTuning()">Restaurar ajustes padrão</button><button class="wide" onclick="toggleAuto();render()">Combate automático · '+(s.auto?'Ligado':'Desligado')+'</button><details class="help"><summary>Progresso e recompensas</summary><p>'+(storageOK?'Salvamento automático neste navegador.':'Falha ao salvar neste navegador.')+' O combate automático continua por até 8 horas offline. A vida é mantida entre fases. Na primeira derrota, até offline, o combate pausa até você escolher uma fase. Você retorna com a vida cheia.</p><p>Dos equipamentos recebidos, 76,8% vêm sem magia, 10% com uma, 8% com duas, 5% com três e 0,2% com quatro. Os níveis I a V usam pesos de 85, 50, 11, 7 e 2. Chance padrão de equipamento sem Sorte · 2% em fases comuns, 5% em finais 5, 8% nas dezenas e 12% na fase 100. A morte custa 5% da XP necessária, limitada ao saldo atual.</p><p>'+s.kills+' monstros derrotados · '+s.cleared+' fases concluídas.</p></details><button class="wide" onclick="ranking()">Rank Global</button><button class="wide" onclick="home()">Salvar e voltar ao início</button>'
 }
 document.addEventListener('visibilitychange',()=>{if(playing&&!document.hidden){catchUp(Date.now()-last);draw();if(dialog.open)render();schedule()}})
 dialog.onclick=e=>{if(e.target===dialog&&(e.clientX<dialog.getBoundingClientRect().left||e.clientX>dialog.getBoundingClientRect().right||e.clientY<dialog.getBoundingClientRect().top||e.clientY>dialog.getBoundingClientRect().bottom))closePanel()}
@@ -2027,7 +2072,7 @@ if(typeof window!=='undefined'){
  window.addEventListener('storage',event=>{
   if(playing&&event.key===key&&event.newValue===null){
    clearInterval(timer);timer=null;playing=false;closePanel();document.body.classList.add('atHome')
-   alert('Este personagem foi excluído em outra aba.')
+   showHome();reportError('Este personagem foi excluído em outra aba.');return
   }
   if(!playing){
    showHome()

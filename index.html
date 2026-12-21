@@ -23,7 +23,7 @@
 <input hidden type="file" id="saveFile" accept=".json,application/json" onchange="importSave(this)">
 <header><div class="wrap">
 <h1><span id="crest"><img src="favicon.svg" width="39" alt=""></span>Ketigo</h1>
-<nav><button class="active" onclick="closePanel()"><span data-icon="battle"></span>Batalha</button><button onclick="openPanel('Inventário')"><span data-icon="bag"></span>Inventário <small id="count"></small></button><button onclick="openPanel('Forja')"><span data-icon="forge"></span>Forja</button></nav>
+<nav><button class="active" onclick="closePanel()"><span data-icon="battle"></span>Batalha</button><button onclick="openPanel('Inventário')"><span data-icon="bag"></span>Inventário <small id="count"></small></button><button onclick="openPanel('Forja')"><span data-icon="forge"></span>Forja</button><button onclick="openPanel('Pets')"><span data-icon="paw"></span>Pets</button><button onclick="openPanel('Tesouros')"><span data-icon="chest"></span>Tesouros <small id="boxCount"></small></button></nav>
 <div id="money"></div><button class="square" title="Menu" aria-label="Menu" onclick="openPanel('Menu')">☰</button>
 </div></header>
 <main class="wrap">
@@ -40,7 +40,7 @@
 <div id="title"></div>
 <div class="actor" id="player"><div class="label"></div><img alt=""></div>
 <div class="actor" id="enemy"><div class="label"></div><img></div>
-<div id="familiar"></div><div id="defeat" hidden></div><div id="toast"></div>
+<div id="familiar"></div><div id="toast"></div>
 </div>
 <div id="expedition"></div><div id="skills"></div><div class="controls"><button id="auto" onclick="toggleAuto()"></button><button id="attack" onclick="manualAttack()"><span data-icon="battle"></span>Atacar</button><button id="speed" onclick="speedUp()"></button></div>
 </div>
@@ -48,5 +48,5 @@
 </section>
 <div class="panel history"><div class="row"><h2><span data-icon="scroll"></span>Registro de batalha</h2><button class="link" onclick="openPanel('Registro')">Ver tudo <b>›</b></button></div><div id="log"></div></div>
 </main>
-<dialog><div class="row"><h2 id="heading"></h2><button class="square" onclick="closePanel()">✕</button></div><div id="content"></div></dialog>
+<dialog><div class="row"><h2 id="heading"></h2><button class="square" onclick="closePanel()">✕</button></div><div id="error" role="alert"></div><div id="content"></div></dialog>
 <script src="ketigo.js"></script></body></html>
